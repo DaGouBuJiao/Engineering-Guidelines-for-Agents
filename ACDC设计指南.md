@@ -2,13 +2,90 @@
 
 **适用范围**　市电输入、直流输出的开关电源主板，从交流端子到直流输出端子。涵盖原理图、磁件、结构、PCB、制造文件和样机复核。通用部分按电路功能组织，重点说明隔离反激，其他拓扑按实际开关状态重画回路。
 
-**用法**　新项目先填第 1 节，按第 2 节划分绝缘边界，再用第 3–7 节画板。改已有板先执行第 8 节的快照与对照。送审前用第 9 节查漏，试样按第 10 节留证。
+**Agent 入口**　执行第 0 节。第 1–8 节提供设计和检查依据，第 9 节定义送审对象，第 10 节定义样机证据。
 
-[项目输入](#inputs) · [绝缘与结构](#isolation) · [原理图与磁件](#circuit) · [布局与回路](#loops) · [接地和反馈](#sense) · [实铜与散热](#copper) · [工艺与装配](#assembly) · [改版与回读](#review) · [送审检查](#check) · [样机验证](#test)
+[执行协议](#agent) · [项目输入](#inputs) · [绝缘与结构](#isolation) · [原理图与磁件](#circuit) · [布局与回路](#loops) · [接地和反馈](#sense) · [实铜与散热](#copper) · [工艺与装配](#assembly) · [改版与回读](#review) · [送审检查](#check) · [样机验证](#test)
 
 > **先画电流回路，再决定铜铺到哪里。** 画出每段电流从哪个电源或储能元件出发、经过哪些引脚、怎样闭合。把功率回流、采样参考和共模回流分别标出。同一个地网里，汇合位置也会改变电路表现。
 
-### 审板第一眼先看这六处
+<a id="agent"></a>
+## 0　Agent 执行协议 `ACDC/2`
+
+**入口**　先读本节和第 9 节，建立检查对象清单，再读适用章节。已有工程先只读快照。恢复上下文时核当前文件摘要，禁止拿旧报告补新版本的空项。以下符号只规定检查方法，不提供通用电气门限。
+
+```text
+scope     = AC_INPUT .. DC_OUTPUT_TERMINALS
+mode      = NEW | EDIT
+state     = PASS | FAIL | HOLD | NA
+evidence  = CALC | NATIVE_EDA | FAB_READBACK | ASSEMBLY | BENCH | COMPLIANCE
+unit      = mm, mm², V, A, W, °C     # 坐标统一到同一板面、原点和方向
+result    = rule_id + revision + scope + condition + actual + limit + basis + state + evidence_ref
+PASS      = applicable AND covered AND evidence_matches_revision AND criterion_met
+FAIL      = confirmed_violation     # 写明对象、位置、实测值或计算值、要求和修正动作
+HOLD      = unknown OR missing OR ambiguous OR stale OR unreviewed_regression
+NA        = absent_function AND evidence_of_absence  # 无资料、没时间、工具不支持均不能填 NA
+aggregate = FAIL > HOLD > PASS     # NA 不参加，全部 NA 需核适用范围
+```
+
+1. **冻结输入**　记录用户要求和例外、现场手改、参考件版本、资料来源和假设。分开用户目标、原厂要求、项目判据和默认偏好。资料中的示例值只适用于原条件。缺输入时先做可逆工作并标明假设，保留缺失项。
+2. **在布线前列对象**　从原理图、实际脚网、封装和逐状态电流路径独立生成 `expected`。包含同名网的功能分支、跨阻容网络、重复脚号、孔壁和无焊盘导体。先登记项目门限与适用条件。不得从检查脚本实际命中的对象反推分母。
+3. **求解后回读**　同一版依次执行保存、重开、重铺、原生检查、导出、光绘与钻孔独立回读。以最终实铜生成 `observed`。检查缺失项、意外项和重复项，数量相等仍要核对象标识。按未舍入值判定。保持电气净距、投影、爬电、固体绝缘和抗扰度五种结论独立。
+4. **有变更即失效**　改铜、换层、改孔、移件、改规则、重铺均重新生成受影响的证据。热优化也触发回流、动点、隔离和工艺复核。定位退步的具体铜边，优先改板，再重算。保留退步须记原因、决定和验证方法。禁止为使结果变绿而放宽判据、删对象或缩小检查窗口。
+5. **按证据范围交付**　有 FAIL/HOLD 时仍可交付标注风险的审图稿。报告已证实的结果、未覆盖项及其影响。禁止从 DRC、计算或记录完整推断样机、安规或量产通过。局部审查只对明确范围出结论。
+
+### 0.1　调度表
+
+每行的编号对应第 9 节。每项先建空记录，默认 `HOLD`。一项中多个对象逐个判定。一个对象未解决，整项不能写 `PASS`。
+
+| 执行时点 | 读哪些节 | 至少生成哪些证据 | 回填编号 |
+|---|---|---|---|
+| EDIT 首个写操作之前 | 8.1 | 可重开快照、文件摘要、手改差异、锁定对象 | 15 |
+| 建模前 | 1、2、3 | 工况、资料与脚网对照、磁件三表、应力降额、绝缘域及全部网对 | 01–05 |
+| 布局与每次热迭代 | 4、5、6 | 各开关状态的闭环、颈宽、支路汇合、敏感支路×动点×层对、热源及热点 | 06–11 |
+| 出图和每次重铺后 | 2、6、7、8 | 禁区与金属包络、去线与切断、包盘率、十类间距、阻焊钢网、丝印、改前改后叠图 | 12–15 |
+| 送审前 | 8.3、9 | 原生检查、光绘回读、证据索引、例外表、同版本交付清单 | 16–17 |
+| 取得样机证据后 | 10 | 实际测试条件、波形、温升与问题定位，回填相关项目 | 受影响编号 |
+
+### 0.2　检查 09 的最小执行单元
+
+```text
+sensitive = 分别追踪每一通道的反馈去线、回线、LED 两端、基准与补偿、正负取样、检测及其参考
+aggressor = 从各开关状态取并集，逐一标记动点、钳位、整流前脉冲、驱动及实际邻近的换流导体
+expected  = {(s,a,Ls,La) for s in sensitive for a in aggressor
+                         for Ls in layers(s) for La in layers(a)}
+for each key in expected:
+    分层还原全部相关铜边，分别取最近点、最长连续平行段、跨层投影交叠
+    同层按实铜净距判，异层按投影、叠层和中间屏蔽条件判
+    任一项超限 -> FAIL，即使另外两项为零
+    缺支路、缺层、缺判据、缺证据 -> HOLD
+if EDIT:
+    同口径重测基线，按 key 做全外连接
+    新增或消失的层对、净距下降、并行加长、重叠增加 -> 逐项复核
+    已复核的退步仍须满足项目限值，不能用说明覆盖超限
+```
+
+敏感端与动点属于同一导体的功能交界处，先按电路定义取样点和分支边界。把有意共享的端点单列做拓扑检查，另量分开后的敏感段。没有可证明的分界时保留 `HOLD`。同域安静地屏蔽不能免去几何检查。飞线和磁件等不在光绘内的对象另附装配包络，不能假装已被二维脚本覆盖。
+
+**可复算接口**　仓库附 [acdc_check.py](acdc_check.py) 与 [最小合成用例](test_acdc_check.py)。仅依赖 Python 3.9+ 标准库。无脚本时按同一口径逐项核对。脚本只核记录、证据摘要与退步处置，无法读取任意 EDA 工程或替代物理判断。用例中的数字不属于设计要求。
+
+```sh
+python3 -B -m unittest -q test_acdc_check
+python3 -B acdc_check.py plan.json report.json > review.json
+```
+
+| UTF-8 JSON | 必需内容 |
+|---|---|
+| `plan.json` | `rev, mode, opto, near_mm, angle_deg, sensitive, aggressors, limits`。光耦反馈存在时 `opto=true`，`channels` 列全通道。邻近窗口及方向容差在测量前定义。确实无适用对才写 `no_pairs_reason` |
+| 两组对象表 | 以稳定 ID 为键。值含 `role, pins[], layers[], trace`。每个光耦通道按 `channel` 分别登记 `FB_GO, FB_RETURN, LED_A, LED_K` 四种角色，端点至少两个。回线另填 `join, split`。其他功能按实际继续加行 |
+| `limits[s][a][same或cross]` | `min_gap_mm, max_run_mm, max_overlap_mm2, basis`。同层不允许异网接触，跨层投影按项目判据。记录不能表达的波形、复合条件和人工判据另附证据，未核时整项 HOLD |
+| `report.json` | `rev, plan_sha256, artwork, sha256, gates, rows[]`。文件路径相对本报告所在目录。所有证据文件含光绘、路径图、切断图、基线和复核图列入 `sha256[相对路径]`，使用小写十六进制 SHA-256 |
+| `gates["01".."17"]` | 每项写 `status, reason, evidence`。证据文件内按对象记录工况、判据与结果。不适用项也要给出处 |
+| `rows[]` | `key=[敏感支路ID,动点ID,敏感层,动点层]`，另填 `gap_mm, nearest_xy=[x1,y1,x2,y2], run_mm, overlap_mm2, evidence`。有平行段加 `run_xy=[x1,y1,x2,y2], run_gap_mm`。有重叠加 `overlap_xy=[x,y]`。各指标独立定位，坐标保留足够精度 |
+| EDIT 增量 | `baseline` 指向同口径旧版记录，含 `rev, artwork, near_mm, angle_deg, rows[]`。只对需要处置的行写 `reviews[]`，包含 `key, old, now, cause, decision, verify, evidence`。`old, now` 为三元数组 `[gap_mm,run_mm,overlap_mm2]`，不存在的一侧用 `null` |
+
+退出码 `0 RECORDED` 仅表示所报记录满足检查器条件。其余为 `1 FAIL`、`2 HOLD`、`3 INVALID`。出现非零、崩溃、未运行或结果过期时，不能声称脚本通过。审查者独立核对输入覆盖、测量口径和证据内容。
+
+### 0.3　高频漏项速查
 
 | 看哪里 | 常见返工原因 | 直接检查 |
 |---|---|---|
