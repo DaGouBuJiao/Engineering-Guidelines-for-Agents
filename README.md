@@ -1,6 +1,6 @@
 # 工程设计与写作指南
 
-[项目阶段](#stage) · [原理图设计](schematic/README.md) · [PCB 设计与审板](#pcb) · [资料写作与排版](writing/README.md) · [反激审查记录校验](#checker)
+[项目阶段](#stage) · [原理图设计](schematic/README.md) · [PCB 设计与审板](#pcb) · [BOM 设计](bom/README.md) · [资料写作与排版](writing/README.md) · [反激审查记录校验](#checker)
 
 <a id="stage"></a>
 ## 按当前阶段判断下一步
@@ -28,6 +28,7 @@
 ## 原理图与交付资料
 
 - [原理图设计指南](schematic/README.md)　从主通路开始排图，统一位号、参数、网标和跨页引用。交图前按第 6 节核对最终 PDF。
+- [BOM 设计指南](bom/README.md)　按位号核对封装和装配状态，合并同料，计算备料数量。附 [Excel 示例](bom/BOM示例.xlsx)和[交付检查表](bom/README.md#check)。
 - [资料写作与排版指南](writing/README.md)　用改稿示例说明 PPT、说明文档和界面文案怎么写，哪些重复说明可以删，哪些条件必须保留。
 
 <a id="checker"></a>
