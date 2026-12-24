@@ -1,4 +1,4 @@
-"""ACDC/2 evidence checker. Standard library, Python >= 3.9. See 隔离反激设计指南.md §0."""
+"""ACDC/2 evidence checker. Python >= 3.9, Shapely 2.x for ground checks. See 隔离反激设计指南.md §0."""
 import hashlib
 import itertools
 import json
@@ -189,8 +189,49 @@ def check(plan_path, report_path):
             if (not all(text(d.get(x)) for x in ("cause", "decision", "verify")) or
                     not proof(d.get("evidence")) or d.get("old") != a or d.get("now") != b):
                 wait.append(f"unreviewed change {k}")
+    reason = "missing ground plan or report"
+    gp, gr = p.get("ground"), r.get("ground")
+    ground = []
+    if gp and gr:
+        need(gr["artwork_sha256"] == r["sha256"][r["artwork"]], "ground artwork hash mismatch")
+        try:
+            if __package__:
+                from .flyback_ground import evaluate
+            else:
+                from flyback_ground import evaluate
+        except ImportError as exc:
+            reason = "ground checker requires flyback_ground.py and Shapely 2.x: " + str(exc)
+        else:
+            ground = evaluate(gp, gr, root / r["artwork"], proof, text)
+    if not ground:
+        ground = [dict(gate=g, status="HOLD", reason=reason, layer="*", net="*")
+                  for g in ("10a", "10b", "13a", "13b")]
+    # A measured failure remains binding when a complete plot cannot be read.
+    for finding in r.get("ground_faults", []):
+        need(finding["gate"] in {"10a", "10b", "13a", "13b"} and
+             all(text(finding[k]) for k in ("layer", "net", "reason")) and
+             values(finding["xy_mm"], 2), "ground fault location")
+        if not proof(finding.get("evidence")):
+            wait.append(finding["gate"] + " missing ground fault evidence")
+        ground.append(dict(finding, status="FAIL", origin="review"))
+    effective = {}
+    for g in ("10", "13"):
+        state = r["gates"][g]["status"]
+        states = {state}
+        if state == "NA":
+            wait.append(g + " ground checks cannot be waived")
+        if any(msg.startswith(g + " ") for msg in wait):
+            states.add("HOLD")
+        for item in ground:
+            if item["gate"].startswith(g):
+                states.add(item["status"])
+                if item["status"] != "PASS":
+                    target = fail if item["status"] == "FAIL" else wait
+                    target.append("{gate} {layer} {net}: {reason}".format(**item))
+        effective[g] = "FAIL" if "FAIL" in states else "HOLD" if "HOLD" in states else "PASS"
     return dict(status="FAIL" if fail else "HOLD" if wait else "RECORDED", rev=p["rev"],
-                expected=len(expected), observed=len(rows), fail=fail, hold=wait, changes=changed)
+                expected=len(expected), observed=len(rows), fail=fail, hold=wait, changes=changed,
+                ground_checks=ground, effective_gates=effective)
 
 
 def main(argv):

@@ -34,11 +34,12 @@
 <a id="checker"></a>
 ## 反激审查记录校验
 
-[校验脚本](pcb/flyback_check.py)核对审查记录、证据文件摘要和改版前后的变化。实际铜形与间距仍需从设计文件和制造文件中核实。输入格式及结果含义见[隔离反激第 0 节](pcb/隔离反激设计指南.md#agent)。
+[校验脚本](pcb/flyback_check.py)核对审查记录、证据文件摘要和改版前后的变化。[地铜检查](pcb/隔离反激设计指南.md#ground-check)逐层对照应铺区和嘉立创光绘，定位漏铺、次级地分割和初级补地多点搭接。输入格式及结果含义见[隔离反激第 0 节](pcb/隔离反激设计指南.md#agent)。
 
 在仓库根目录用 Python 3.9 或更高版本运行[测试用例](pcb/test_flyback_check.py)。
 
 ```sh
 cd pcb
+python3 -m pip install "shapely>=2,<3"
 python3 -B -m unittest -q test_flyback_check
 ```
