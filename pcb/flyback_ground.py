@@ -219,6 +219,35 @@ def connectivity(primary, domain, copper, holes, pads, others):
     return "PASS", "direct connection", info
 
 
+def ac_boundary(spec, board, zones, domains, proof, emit):
+    """Check the frozen input envelope independently of the clearance masks."""
+    empty = Polygon()
+    if not spec or not spec.get("area"):
+        emit(["13a"], "*", "*", "HOLD", "missing AC front envelope")
+        return empty
+    region = mask(spec["area"]).intersection(board)
+    primary = unary_union([z for n, z in zones.items() if domains[n]["side"] == "primary"])
+    valid = (region.geom_type == "Polygon" and not region.interiors and
+             region.area > 0 and primary.covers(region))
+    points = set()
+    for key in ("entry_xy", "rectifier_xy"):
+        pair = spec.get(key)
+        if not isinstance(pair, list) or len(pair) != 2:
+            valid = False
+            continue
+        for xy in pair:
+            require(isinstance(xy, list) and len(xy) == 2 and
+                    all(type(v) in (int, float) and math.isfinite(v) for v in xy),
+                    "invalid AC pin coordinates")
+            points.add(tuple(xy))
+            if not region.covers(Point(xy)):
+                valid = False
+    if not valid or len(points) != 4 or not proof(spec.get("evidence")):
+        emit(["13a"], "*", "*", "HOLD", "verify AC envelope, entry and rectifier pins")
+    # A missing pin record must not suppress a visible incursion.
+    return region
+
+
 def inspect(plan, report, path, proof, text, rows):
     def emit(gates, layer, net, status, reason, **values):
         for gate in gates:
@@ -249,13 +278,45 @@ def inspect(plan, report, path, proof, text, rows):
     for side, gates in (("primary", PRIMARY), ("secondary", SECONDARY)):
         if not any(d["side"] == side for d in domains.values()):
             emit(gates, "*", "*", "HOLD", "missing " + side + " domain")
+    ac = ac_boundary(plan.get("ac_front"), board, zones, domains, proof, emit)
     exclusions = []
-    for e in plan["exclude"]:
+    for index, e in enumerate(plan["exclude"]):
         require(e["layer"] in layers or e["layer"] == "*", "unknown exclusion layer")
         require(e["kind"] in ("keepout", "occupied"), "unknown exclusion type")
         if not text(e.get("reason")) or not proof(e.get("evidence")):
             emit(both, e["layer"], "*", "HOLD", "unsubstantiated exclusion")
-        exclusions.append((e["layer"], e["kind"], mask(e["area"])))
+        shape = mask(e["area"])
+        basis = e.get("basis")
+        target = e["layer"]
+        source = e.get("source_layer")
+        if basis == "projection":
+            # One decision per net and ordered layer pair. Never promote a
+            # same-layer clearance to a board-wide exclusion by default.
+            if not (source in layers and target in layers and source != target and
+                    text(e.get("net")) and e["kind"] == "keepout" and
+                    e.get("decision") in ("keep", "remove") and
+                    proof(e.get("review")) and e["review"] != e.get("evidence")):
+                issue = "unreviewed cross-layer exclusion"
+            elif e["decision"] == "remove":
+                continue  # Rejected masks cannot hide an uncovered area.
+            else:
+                issue = None
+        elif (basis == "structure" or (basis == "local" and target in layers)) and source is None:
+            issue = None
+        else:
+            issue = "classify exclusion or specify a single local layer"
+        kind = e["kind"]
+        if issue:
+            affected = [n for n, z in zones.items() if shape.intersection(z).area > 0]
+            if not affected:
+                emit(["10a", "13a"], target, "*", "HOLD", issue, exclude_index=index)
+            for net in affected:
+                gate = "13a" if domains[net]["side"] == "primary" else "10a"
+                emit([gate], target, net, "HOLD", issue, exclude_index=index)
+            if basis == "projection":
+                # Neither a void nor copper proves a defect until review.
+                kind = "occupied"
+        exclusions.append((target, kind, shape))
     mapping = report.get("layers", {})
     require(set(mapping) <= set(layers), "unknown ground layer")
     for layer, plot in plots.items():
@@ -291,6 +352,14 @@ def inspect(plan, report, path, proof, text, rows):
             a, b = PRIMARY if primary else SECONDARY
             required = available.intersection(zones[net])
             copper = unary_union(selected).difference(holes)
+            if primary and not ac.is_empty:
+                required = required.difference(ac)
+                # Include every supplemental G36 feed, even in occupied areas.
+                hit = copper.intersection(ac)
+                invaded = hit.area > 0
+                emit([a], layer, net, "FAIL" if invaded else "PASS",
+                     "supplement in AC front" if invaded else "AC front clear",
+                     ac_overlap_mm2=hit.area, **(example(hit) if invaded else {}))
             gap = required.difference(copper)
             metrics = dict(required_mm2=required.area, missing_mm2=gap.area,
                            missing_count=len(parts(gap)), regions=len(selected))

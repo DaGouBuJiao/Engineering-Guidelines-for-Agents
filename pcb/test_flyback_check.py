@@ -21,7 +21,7 @@ def row(s):
 
 
 LAYERS = {"T": "Gerber_TopLayer.GTL", "B": "Gerber_BottomLayer.GBL"}
-P = ("PGND", "supplement", [0, 0, 14, 10])
+P = ("PGND", "supplement", [1, 0, 14, 10])
 S = ("SGND", "return", [16, 0, 30, 10])
 VIA = "G04 Via Start*\nG54D10*\nG01X800000Y-500000D03*\nG04 Via End*"
 TRACE = "G04 Track Start*\nG54D10*\nG01X2100000Y-500000D02*\nG01X2800000Y-500000D01*\nG04 Track End*"
@@ -72,9 +72,11 @@ class TestReview(unittest.TestCase):
         self.r = dict(rev="b", artwork="new.zip", baseline="base.json", rows=[row(s) for s in src],
                       gates={g: dict(status="PASS", reason="synthetic", evidence="map.txt") for g in GATES})
         self.p["ground"] = dict(scope="full", evidence="map.txt", layers=LAYERS.copy(),
-            domains=dict(PGND=dict(side="primary", zone=P[2], anchor="C1.2", xy=[2,5]),
+            ac_front=dict(area=[0, 0, 1, 10], evidence="map.txt",
+                          entry_xy=[[.1,2],[.1,8]], rectifier_xy=[[.9,2],[.9,8]]),
+            domains=dict(PGND=dict(side="primary", zone=[0,0,14,10], anchor="C1.2", xy=[2,5]),
                          SGND=dict(side="secondary", zone=S[2], anchor="C2.2", xy=[20,5], min_neck_mm=.2)),
-            exclude=[dict(layer="*", kind="keepout", area=[14,0,16,10], reason="gap", evidence="map.txt")])
+            exclude=[dict(layer="*", kind="keepout", basis="structure", area=[14,0,16,10], reason="gap", evidence="map.txt")])
         self.plot()
         self.write()
 
@@ -200,7 +202,7 @@ class TestReview(unittest.TestCase):
     def test_split_return_even_with_trace_and_intact_other_layer(self):
         self.plot(bottom=(P, ("SGND", "return", [16, 0, 23, 10]),
                          ("SGND", "return", [24, 0, 30, 10])), extra=TRACE)
-        self.p["ground"]["exclude"].append(dict(layer="B", area=[23, 0, 24, 10], kind="occupied",
+        self.p["ground"]["exclude"].append(dict(layer="B", area=[23, 0, 24, 10], kind="occupied", basis="local",
                                                 reason="routing", evidence="map.txt"))
         fail, = self.run_case(1)["fail"]
         self.assertIn("10b B SGND", fail)
@@ -226,6 +228,101 @@ class TestReview(unittest.TestCase):
         self.plot(bottom=())
         self.assertEqual(len(self.run_case(1)["fail"]), 4)
 
+    def test_ac_front_both_layers_and_feed(self):
+        # An occupied mask cannot hide a narrow supplemental feed in the AC area.
+        feed = ("PGND", "supplement", [.25, 3, 1, 3.1])
+        self.plot(top=(P, feed, S), bottom=(("PGND", "supplement", [0,0,14,10]), S))
+        self.p["ground"]["exclude"].append(dict(layer="T", kind="occupied", basis="local",
+            area=[0,0,1,10], reason="routing", evidence="map.txt"))
+        data = self.run_case(1)
+        errors = {r["layer"]: r for r in data["ground_checks"] if r["status"] == "FAIL"}
+        self.assertEqual(set(errors), {"T", "B"})
+        self.assertAlmostEqual(errors["T"]["ac_overlap_mm2"], .075)
+        self.assertEqual(errors["B"]["ac_overlap_mm2"], 10)
+        self.assertIn("xy_mm", errors["T"])
+        self.assertEqual(data["effective_gates"], {"10":"PASS", "13":"FAIL"})
+
+    def test_ac_front_inner_layer(self):
+        self.plot(bottom=(("PGND", "supplement", [0,0,14,10]), S))
+        report = self.r["ground"]
+        with ZipFile(self.d / "new.zip") as z:
+            inner = z.read(LAYERS["B"])
+        labels = report["layers"]["B"]
+        self.plot()
+        name = "Gerber_Inner1.G1"
+        self.p["ground"]["layers"]["I1"] = name
+        with ZipFile(self.d / "new.zip", "a") as z:
+            z.writestr(name, inner)
+        report = self.r["ground"]
+        report["artwork_sha256"] = sha(self.d / "new.zip")
+        report["layers"]["I1"] = [["I" + key, *rest] for key, *rest in labels]
+        bad, = [r for r in self.run_case(1)["ground_checks"] if r["status"] == "FAIL"]
+        self.assertEqual((bad["layer"], bad["ac_overlap_mm2"]), ("I1", 10))
+
+    def test_functional_return_not_supplement(self):
+        self.plot(top=(P, S, ("PGND", "other", [.2, 4, .5, 6])))
+        data = self.run_case(0)
+        self.assertEqual([r["ac_overlap_mm2"] for r in data["ground_checks"]
+                          if "ac_overlap_mm2" in r], [0, 0])
+
+    def test_ac_front_basis(self):
+        ac = self.p["ground"].pop("ac_front")
+        self.p["ground"]["exclude"].append(dict(layer="*", kind="keepout", basis="structure",
+            area=ac["area"], reason="entry", evidence="map.txt"))
+        self.assertEqual(self.run_case(2)["effective_gates"]["13"], "HOLD")
+        self.p["ground"]["ac_front"] = ac
+        ac["entry_xy"][0] = [2, 2]
+        self.run_case(2)
+        ac["entry_xy"][0] = [.1, 2]
+        ac["area"] = "POLYGON ((0 0,1 0,1 10,0 10,0 0),(.2 2,.8 2,.8 3,.2 3,.2 2))"
+        self.run_case(2)
+        ac["area"] = [0,0,1,10]
+        del ac["evidence"]
+        self.run_case(2)
+        self.plot(top=(("PGND", "supplement", [0,0,14,10]), S))
+        self.assertEqual(self.run_case(1)["effective_gates"]["13"], "FAIL")
+
+    def test_reverse_side_resistor_window(self):
+        # The bottom resistor occupies its own layer. Removing a rejected
+        # projection must expose the missing TOP ground only.
+        cut = ("PGND", "supplement", [1,0,13,10])
+        self.plot(top=(cut,S), bottom=(cut,S))
+        local = dict(kind="occupied", layer="B", basis="local", area=[13,0,14,10],
+                     reason="resistor", evidence="map.txt")
+        projection = dict(local, kind="keepout", basis="projection", layer="T",
+                          source_layer="B", net="CL_1", reason="coupling review")
+        self.p["ground"]["exclude"].extend([local, projection])
+        self.assertIn("unreviewed", self.run_case(2)["hold"][0])
+        self.plot(bottom=(cut,S))
+        self.run_case(2)
+        projection.update(review="split.txt", decision="keep")
+        self.assertIn("keepout", self.run_case(1)["fail"][0])
+        self.plot(top=(cut,S), bottom=(cut,S))
+        self.run_case(0)
+        projection["decision"] = "remove"
+        data = self.run_case(1)
+        bad, = [r for r in data["ground_checks"] if r["status"] == "FAIL"]
+        self.assertEqual((bad["gate"], bad["layer"], bad["missing_mm2"]), ("13a","T",10))
+        self.plot(bottom=(cut,S))
+        self.run_case(0)
+
+    def test_exclusion_scope(self):
+        item = dict(layer="*", kind="keepout", area=[.2,3,.8,4],
+                    reason="clamp", evidence="map.txt")
+        self.p["ground"]["exclude"].append(item)
+        self.run_case(2)
+        item.update(basis="local")
+        self.run_case(2)
+        item.update(basis="projection", source_layer="B", net="CL_2",
+                    review="split.txt", decision="keep")
+        self.run_case(2)
+        item["layer"] = "B"
+        self.run_case(2)
+        item.update(layer="T", review="map.txt")
+        self.run_case(2)
+        item.update(review="split.txt", net="")
+        self.run_case(2)
+
     def test_keepout(self):
         self.p["ground"]["exclude"][0]["area"][2] = 17
         self.assertIn("keepout", self.run_case(1)["fail"][0])
@@ -237,7 +334,7 @@ class TestReview(unittest.TestCase):
     def test_missing_basis_or_blanket_exemption(self):
         self.p["ground"]["exclude"][0]["reason"] = ""
         self.run_case(2)
-        self.p["ground"]["exclude"] = [dict(layer="*", kind="occupied", area=[0, 0, 30, 10],
+        self.p["ground"]["exclude"] = [dict(layer="*", kind="occupied", basis="local", area=[0, 0, 30, 10],
                                              reason="test", evidence="map.txt")]
         self.run_case(2)
 
@@ -258,7 +355,7 @@ class TestReview(unittest.TestCase):
         self.plot(top=(P, ("SGND", "return", [16, 0, 22, 10]),
                        ("SGND", "return", [22, 4.95, 24, 5.05]), ("SGND", "return", [24, 0, 30, 10])))
         for a, b in ((0, 4.95), (5.05, 10)):
-            self.p["ground"]["exclude"].append(dict(layer="T", kind="occupied", area=[22,a,24,b],
+            self.p["ground"]["exclude"].append(dict(layer="T", kind="occupied", basis="local", area=[22,a,24,b],
                                                     reason="synthetic", evidence="map.txt"))
         self.assertIn("bottleneck", self.run_case(2)["hold"][0])
 
@@ -276,7 +373,7 @@ class TestReview(unittest.TestCase):
         self.p["ground"]["domains"]["SGND"]["zone"] = [16, 0, 23, 10]
         self.p["ground"]["domains"]["G2"] = dict(side="secondary", zone=[24,0,30,10],
                                                 anchor="C3.2", xy=[27,5], min_neck_mm=.2)
-        self.p["ground"]["exclude"].append(dict(layer="*", kind="keepout", area=[23,0,24,10],
+        self.p["ground"]["exclude"].append(dict(layer="*", kind="keepout", basis="structure", area=[23,0,24,10],
                                                 reason="gap", evidence="map.txt"))
         data = self.run_case(1)
         self.assertTrue(any("G2" in s for s in data["fail"]))
