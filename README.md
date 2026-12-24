@@ -1,45 +1,36 @@
 # 工程设计与写作指南
 
-[项目阶段](#stage) · [原理图设计](schematic/README.md) · [PCB 设计与审板](#pcb) · [BOM 设计](bom/README.md) · [资料写作与排版](writing/README.md) · [反激审查记录校验](#checker)
+按任务读取。默认嘉立创 EDA 专业版。保留用户手改。
 
 <a id="stage"></a>
-## 按当前阶段判断下一步
+## 项目阶段
 
-项目有明确用途时按实际要求执行。未说明阶段时，默认目标是能打样、焊接和调试的 **Demo 样机**。分别判断能否打裸板、装配、上电和量产。
-
-例如，插座定位孔与实物不符，打板前就要改孔。样机到手后才能做的温升测试，列入调试计划。只有具体问题妨碍某一步时，才暂停受影响的操作，写清原因和恢复条件。
-
-[进度与交付回复](writing/README.md#delivery)先说本次结果。检查记录保留各项状态，回复只提醒会改变当前判断或操作的风险。
+- 用途未指定，按可打样、焊接、调试的 Demo 设计。裸板、装配、上电、量产分别判断。
+- 只限制受影响的步骤，写清原因和解除条件。孔位冲突在打板前改，温升留到样机测。
+- [交付](writing/README.md#delivery)先给结果，只列影响当前决定的风险。
 
 <a id="pcb"></a>
-## PCB 设计与审板
+## 按需读取
 
-| 电路 | 重点检查 | 送审前 |
-|---|---|---|
-| [隔离反激](pcb/隔离反激设计指南.md) | 初次级隔离、开关电流回路、光耦反馈、磁件与接地 | [反激检查表](pcb/隔离反激设计指南.md#check) |
-| [同步降压](pcb/同步降压设计指南.md) | 输入旁路、上下管换流、电感与输出滤波、反馈取样 | [降压检查表](pcb/同步降压设计指南.md#check) |
-| [USB 快充协议与接口](pcb/USB快充协议与接口设计指南.md) | 端口功率分配、插拔时序、协议协商、接口保护 | [接口检查表](pcb/USB快充协议与接口设计指南.md#check) |
-| [全桥谐振逆变](pcb/全桥谐振逆变设计指南.md) | 无线发射桥、谐振回路、线圈、检测与散热 | [逆变检查表](pcb/全桥谐振逆变设计指南.md#check) |
-
-**A+C 和无线充做在同一块板上，怎么选篇？** 如果 A+C 共用一路降压，无线发射另用一路，先按同步降压篇分别检查两路功率级，再按 USB 篇核对双口插拔，按全桥篇检查发射回路。
-
-两路共用输入时，把同一工况下的 [USB 输入功率](pcb/USB快充协议与接口设计指南.md#power)和[无线输入功率](pcb/全桥谐振逆变设计指南.md#power)相加，核对上游供电能力。
-
-## 原理图与交付资料
-
-- [原理图设计指南](schematic/README.md)　从主通路开始排图，统一位号、参数、网标和跨页引用。交图前按第 6 节核对最终 PDF。
-- [BOM 设计指南](bom/README.md)　按位号核对封装和装配状态，合并同料，计算备料数量。附 [Excel 示例](bom/BOM示例.xlsx)和[交付检查表](bom/README.md#check)。
-- [资料写作与排版指南](writing/README.md)　用改稿示例说明 PPT、说明文档和界面文案怎么写，哪些重复说明可以删，哪些条件必须保留。
+| 任务 | 必读 |
+|---|---|
+| 选型、改版、备料 | [国产优先](bom/README.md#selection) · [BOM 检查](bom/README.md#check) · [Excel 示例](bom/BOM示例.xlsx) |
+| 画图、审图 | [原理图](schematic/README.md) |
+| PCB | [共用规则](pcb/common.md)读一次，再读涉及的各篇，逐篇执行第 9 节 |
+| AC/DC | [隔离反激](pcb/隔离反激设计指南.md) |
+| DC/DC | [同步降压](pcb/同步降压设计指南.md) |
+| A/C 口 | [USB 快充协议与接口](pcb/USB快充协议与接口设计指南.md) |
+| 无线发射 | [全桥谐振逆变](pcb/全桥谐振逆变设计指南.md) |
+| 文档、PPT、界面 | [写作与排版](writing/README.md) |
 
 <a id="checker"></a>
-## 反激审查记录校验
+## 反激检查器
 
-[校验脚本](pcb/flyback_check.py)核对审查记录、证据文件摘要和改版前后的变化。[地铜检查](pcb/隔离反激设计指南.md#ground-check)逐层对照应铺区和嘉立创光绘，定位漏铺、次级地分割和初级补地多点搭接。输入格式及结果含义见[隔离反激第 0 节](pcb/隔离反激设计指南.md#agent)。
-
-在仓库根目录用 Python 3.9 或更高版本运行[测试用例](pcb/test_flyback_check.py)。
+[记录与接口](pcb/隔离反激设计指南.md#agent) · [逐层查地铜](pcb/隔离反激设计指南.md#ground-check) · [脚本](pcb/flyback_check.py)
 
 ```sh
 cd pcb
 python3 -m pip install "shapely>=2,<3"
 python3 -B -m unittest -q test_flyback_check
+python3 -B flyback_check.py plan.json report.json > review.json
 ```

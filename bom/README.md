@@ -1,128 +1,64 @@
 # BOM 设计指南
 
-调试时，按位号查参数、封装和装配状态。备料时，按物料查单板用量和对应位号。先做明细，再从明细生成汇总。
-
-[国产优先](#selection) · [封装转换](#examples) · [采购汇总](#purchase) · [交付检查](#check) · [返回工程指南](../README.md)
-
-[查看 Excel 示例](BOM示例.xlsx) · [直接下载 XLSX](https://github.com/DaGouBuJiao/Engineering-Guidelines-for-Agents/raw/refs/heads/main/bom/BOM%E7%A4%BA%E4%BE%8B.xlsx)
-
-**为什么汇总有 7 行，单板只备 5 件？** 示例中 8 个位号里，EC1 和 EC2 合为一行。汇总表保留所有位号，备料时只选备注为“实装”或以“实装，”开头的行。
-
-| 装配状态 | 位号 | 单板件数 | 处理 |
-|---|---|---:|---|
-| 实装 | EC1、EC2、R2、R10、RL1 | 5 | 4 种物料，按计划板数备料 |
-| 待确认 | C6、F1 | 2 | C6 核焊盘尺寸，F1 核孔距和外形 |
-| DNP | C7 | 1 | 保留位号，本版不采购 |
-
-这是一次导出的静态示例。修改明细后需重新生成汇总，三张表不会自动联动。
+[选料](#selection) · [封装](#examples) · [汇总](#purchase) · [检查](#check) · [静态示例](BOM示例.xlsx) · [下载](https://github.com/DaGouBuJiao/Engineering-Guidelines-for-Agents/raw/refs/heads/main/bom/BOM%E7%A4%BA%E4%BE%8B.xlsx)（8 位号，7 汇总行，5 件实装。改明细后重新生成）
 
 <a id="selection"></a>
+## 1 国产优先
 
-## 1　国产优先
+- **New/edit**　search Chinese brands first by function. Recheck legacy parts, including MCU, power ICs/modules, MOSFETs, protection and passives. Verify brand origin independently of stock location.
+- Prefer domestic parts meeting electrical, package, reliability, safety and delivery requirements. Favor ample 立创商城 stock, low cost, volume use, 嘉立创 basic/common extended library and multiple sources. Consolidate only across compatible conditions.
+- **Foreign parts**　record `位号 | 选用型号 | 国产候选型号 | 未选原因及依据`. No candidate → log sources and filters. Old BOM/EVB alone never justifies retention. Honor user locks and cite them.
+- [Demo](../README.md#stage)　quantity, stock, lead time. **Production**　tier prices, continuity and alternatives too. Avoid EOL, obscure or sole-source parts. Document exception and fallback.
+- [Schematic](../schematic/README.md)　show debug values. Store full MPN, maker, footprint and substitution limits in properties.
 
-- **初选 / 改版**　按功能先搜国产，复查旧料。覆盖主控、电源模块及芯片、MOS、保护、阻容。看品牌归属，不看仓库所在地。
-- **主选**　电气、封装、可靠性、安规、交期达标，优先国产。优选立创现货足、低成本、量产常用、多厂可替、嘉立创基础库或常用扩展库。工况兼容再合料。
-- **国外料**　记录 `位号 | 选用型号 | 国产候选 | 未选原因及依据`。无候选记检索来源和条件。旧版或 EVB 沿用不免查。用户指定料保留并注明出处。
-- **供货**　[Demo](../README.md#stage) 核用量、库存、交期。量产加核批价、持续供货和替代来源。避开停产、冷门、独供料，例外记原因和备选。
+## 2 按位号建明细
 
-[图面](../schematic/README.md)保留调试参数。封装、完整订货型号、厂家料号和替代限制写入元件属性。
+Key = board + revision + variant + ref. One physical part per row, qty 1. Merge symbol units (U3A/B), flag duplicate, blank and missing refs. Natural sort R2 before R10. Freeze manual edits.
 
-| 器件 | 参数栏保留什么 | 哪些差异要拆成两行 |
-|---|---|---|
-| 电阻、采样电阻 | 阻值、精度、额定功率，必要时写温漂、脉冲条件 | 同为 1206，5 mΩ 和 5 Ω 分开。四端采样与普通两端分开 |
-| 电容 | 容量、耐压及 AC/DC、介质或系列。按选型要求保留温度、寿命、纹波电流和 ESR | 同容量同尺寸，介质、安规等级或固态与液态不同均分开 |
-| 电感、磁珠 | 电感量和测试条件、饱和电流、DCR，或磁珠阻抗和对应频率 | 30 Ω 阻值与 100 MHz 下 30 Ω 阻抗分开 |
-| 整流桥、二极管、开关管 | 完整型号和后缀，按设计保留恢复特性、耐压、极性、引脚排列 | 同外形但脚序、散热焊盘或器件技术不同均分开 |
-| 芯片、连接器 | 订货型号及后缀，必要时写程序版本。接口写针数、方向、安装形式 | 烧录内容、定位柱、沉板深度、出线方向不同均分开 |
-| 变压器、共模电感 | 图号和版次、骨架、针脚，引用对应绕制规格书 | 磁芯相同但绕组接法、同名端、飞线方向或图号版本不同均分开 |
-| 保险丝、热敏电阻 | 保险丝保留快慢断、电流、电压及规定的分断能力。NTC 保留冷阻和适用的规格型号 | 相同额定值但外形、脚距或安装方式不同均分开 |
-
-**订货型号按原文保存。** 不删前导零、连字符和后缀，不对整列做大小写转换。尤其分清 mΩ 与 MΩ、pF 与 nF、µH 与 mH。只有本体印字时，标明是丝印，不能把两位短码扩写成唯一订货型号。
-
-## 2　先对位号，再定类型
-
-1. **固定板名、版次和装配版本。** 主板与协议小板分别建表。两块板都有 R1 时，各按本板位号追踪。核对旧版修订记录，保留已经确认的手工修改。
-2. **先做每个位号一行的明细。** 同一封装的多单元符号 U3A、U3B 在确认共用一颗 U3 后只计一件。同一个位号落在两个实体上要查重。空位号、重复位号和跨页漏项单列，不能靠删行凑平总数。
-3. **按问题找证据。** 查功能、额定值和装配选项看 SCH 与分版表。查焊盘、孔距、脚序、方向和限高看 PCB 与结构图。查具体订货型号看厂家手册和批准料号。仅有一个设计文件时先完成可判定项，写明余下要看哪个文件、哪个位置。
-4. **查商品时先核对完整型号。** 在立创商城用商品编号或完整型号精确查找，再按品牌、后缀、封装图和脚序筛选。多个商品只有类别一致时，只采纳共同类别。搜索无结果或服务不可用时，保留原值。不能把相近型号的尺寸写给当前器件。
-
-### 电容按用途、结构和安装方式分
-
-| 类型 | 识别依据 | 封装示例 |
-|---|---|---|
-| 插件电解电容 | 已确认是液态电解，且为插件 | `D=10,H=25` |
-| 插件固态电容 | 系列或物料说明确认固态，且为插件 | `D=5,H=9` |
-| 贴片电容 | 普通贴片电容，核对尺寸制式 | `0603C` |
-| 插件 Y 电容 | 已确认 Y 类，通孔引脚 | `P=10mm` |
-| 贴片 Y 电容 | 已确认 Y 类，表贴焊盘 | `SMD8.1*6mm` |
-| X 电容 | 已确认 X 类，保留具体等级和交流耐压 | `P=7.5mm,H=9mm` |
-
-CX、CY、NTC 等位号只作查找线索。按图纸、器件规格和本项目命名规则确认类型，遇到矛盾就记录冲突。Y1、Y2 不能决定贴片还是插件。仅有圆柱尺寸不能区分液态和固态。已确认 Y 类但安装方式未知时，先写“Y 电容”，备注“查 PCB 焊盘确定安装方式”。
+- SCH + variant → function, value, population. PCB + drawing → actual lands, pinout, orientation, clearance, dimensions. Manufacturer + approved parts → order code. Preserve exact case, zeros, punctuation and suffix. Never infer MPN from top mark.
+- Search 立创 by exact code/MPN. Match brand, suffix, drawing and pins. Ambiguous → keep original, record only shared facts and missing evidence.
+- **R**　Ω vs mΩ, tolerance, power, TCR, pulses, 2/4 terminals. **C**　dielectric, polarity, liquid/solid, AC/DC rating, ESR, ripple, lifetime, safety class. X/Y class alone gives no mounting style. Diameter alone gives no chemistry.
+- **L/bead**　L at bias, Isat, DCR or impedance at frequency. **Bridge/diode/FET**　polarity, pinout, voltage, recovery, technology. **IC/connector**　firmware, pin count, orientation, mount, pegs. **Transformer/choke**　drawing revision, pins, bobbin, winding spec. **Fuse/NTC**　speed, ratings, breaking capacity or cold R and size.
 
 <a id="examples"></a>
-## 3　把参数里的封装移到封装栏
+## 3 封装转换
 
-按 **定器件类型、提取封装、核对实体、清理参数** 的顺序处理。先在“封装来源”保留位号、原参数和原封装。把参数中明确的封装写入“整理后封装”，逐项核对 PCB 焊盘和器件尺寸。两处冲突时标为“待确认”，保留原库记录。移除参数中的封装片段后，再查电气规格有没有误删。
+Classify → extract explicit dimensions → verify against pads/body → remove only duplicate package text. Preserve electrical values. Record conflict as 待确认. Resolve before ordering that part. List ≤3 supported alternatives and deciding tests.
 
-| 位号 | 原参数 | 原封装 | 整理后参数 | 类型 | 整理后封装 |
-|---|---|---|---|---|---|
-| EC1、EC2 | 56uF/400V | `CE10*25W` | 56uF/400V | 插件电解电容 | `D=10,H=25` |
-| EC3 | 27uF/400V/D=8mm,H=18mm/105°C | `D=10,H=20` | 27uF/400V/105°C | 插件电解电容 | `D=8,H=18` |
-| C6 | 100nF/50V/0603 | `0805C` | 100nF/50V | 贴片电容 | `0603C` |
-| LF1 | `300uH 6*3*3` | 磁环953 | 300uH | 电感 | `6*3*3` |
-| RL1 | 30Ω@100MHz/1206L | `1206R` | 30Ω@100MHz | 磁珠 | `1206L` |
-| Q1 | SWT1008A | `QFN5×6 GDS` | SWT1008A | NMOS管 | `PDFN5*6` |
-| Q3 | LHC65R260 | `MOS DFN5*6` | LHC65R260 | SiC开关管 | `PDFN5*6` |
-| D1 | F7 | `sod_123` | F7 | 贴片快恢复二极管 | `SOD-123` |
-| D2 | A7 | `SOD123` | A7 | 贴片整流二极管 | `SOD-123` |
-| DB1 | 8A | `DB -HSB 8A` | 8A | 整流桥 | `HSB` |
+| 输入 | 整理后封装 | 核对 |
+|---|---|---|
+| 56uF/400V, CE10*25W | D=10,H=25 | mm, pitch separately |
+| 100nF/50V/0603, 0805C | 待确认 | resolve part vs pad mismatch |
+| 300uH 6*3*3 | 6*3*3 | body vs pads |
+| 30Ω@100MHz, 1206L | 1206L | bead, preserve frequency |
+| Y cap | P=10mm or SMD8.1*6mm | actual mounting |
+| DFN5*6, A7, F7 | retain until verified | pin order, type and library |
 
-上表展示一种项目库的命名约定。电解和固态电容的 D、H 分别为直径和高度，单位 mm。脚距另记，缺高度时保留已知直径并注明缺项。电阻、电容、磁性器件采用项目库的 R、C、L 后缀，先核实英制和公制。型号中的数字、功率和尺寸不能靠位置猜。
-
-**按项目核对映射。** 示例中 Q1、Q3 的封装归类以已核准的型号和焊盘图为前提。另一颗只标 `DFN5*6` 的 Q4 保留原封装。D1、D2 的类型来自示例物料记录，仅凭 F7、A7 短码不能确定器件。若 F7 出现在位号列，先查它是不是第七个保险丝。
-
-### 什么时候需要停下来核实
-
-- **C6 写着 0603，库名写着 0805C。** 先记录原封装和整理值。检查实板焊盘尺寸。若焊盘确为 0805，标“C6 待确认，核对改料还是改板”，在决定前暂停这颗料的下单。改完图纸重新导出并复查。
-- **F1 只有 T3.15A/250V 和 FUSE_S1。** 保留额定值与库名，查 PCB 孔距、本体长宽高及装配方向。没有尺寸依据时不猜封装。
-- **同一器件有多个可选封装。** 只列有依据的候选，去重后最多保留三个，备注写明区分条件。比如某二极管有 SOD-123、SOD-323 和 SMA 三种候选，可按焊盘尺寸和器件高度逐一排除。
-- **同名物料只改了一个位置。** EC1、EC2 原来合并，若只把 EC2 改为另一高度，先拆开明细，再由明细生成汇总。核对 EC1 保留原规格，旧汇总行不重复计数。
+Retain type suffixes such as 0603C, 1206R, 1206L when verified. R/C/L suffixes and inch/metric conventions are library-specific. Confirm height, pitch and orientation even for identical names.
 
 <a id="purchase"></a>
-## 4　从明细生成采购汇总
+## 4 采购汇总
 
-明细和汇总都保留六列，前两列顺序不同。导入时按列名匹配。
+Match headers by name. Keep six columns. Generate from detail.
 
-| 表 | 从左到右的列 | 一行代表什么 |
-|---|---|---|
-| BOM明细（调试） | 类型、参数、位号、封装、数量、备注 | 一个实体位号，数量 1。R2 排在 R10 前 |
-| BOM汇总（采购） | 参数、类型、位号、封装、数量、备注 | 同板同版本的一种物料。位号用英文逗号加空格分隔 |
-| 封装来源 | 位号、原参数、原封装、整理后封装、处理依据 | 一次可追溯的封装整理 |
+- BOM明细（调试） `类型、参数、位号、封装、数量、备注`
+- BOM汇总（采购） `参数、类型、位号、封装、数量、备注`
+- 封装来源 `位号、原参数、原封装、整理后封装、处理依据`
 
-同板、同版、同装配方案内，参数、类型、封装、备注都一致才考虑合并。指定品牌、料号、程序、装配状态或替代限制不同，先把差异写入参数或备注。清理参数后看起来一样的两行，回看原始值确认是同料再合并。位号有误的行单独保留。
+Merge only identical board/rev/variant, type, specs, footprint, notes, MPN, firmware, restrictions and population. Split changed refs first. Join refs with `, `. Quantity = ref count.
 
-**把位号数量和实际下单量分开。** [原理图中的 DNP、TBD 和不连接标记](../schematic/README.md#assembly-options)各有含义。DNP 保留备选参数和位号，本版不采购。旧表的 NC、DNI 先原样保留，核实含义再决定是否装配。引脚 NC 不影响整颗芯片的用量。TBD 留在明细并写清待定条件。0 Ω 跳线按装配版本计数。
+Buy only rows marked 实装 or starting with `实装，` in 备注. [DNP/TBD](../schematic/README.md#assembly-options) stay listed. Resolve legacy NC/DNI and 0 Ω by variant. NC pins do not remove parts. Need = max(0, boards × qty + spares − usable stock). If positive, meet MOQ and round up to pack multiple. Unknown ≠ zero.
 
-R2 和 R10 都是 300 kΩ、0603，精度分别为 1% 和 0.1%，按示例用料分成两行。EC1、EC2 每板共用 2 件，做 10 块板先计 20 件。单板用量乘以板数，加上备损，再扣除可用库存。库存足够时无需下单。有缺口时，按最小起订量和包装倍数向上取整。
+Put brand/MPN and restrictions in 参数/备注. Include 立创 code, exact URL, available stock, currency, unit price, price break and date here or in a keyed table. Unknown → 待查.
 
-**采购信息放在哪里？** 六列格式中，品牌、完整订货型号和替代限制写入参数或备注。尽量提供立创料号、具体商品链接、可售库存和参考单价。备注放不下时，另列采购表，保留板名、版次和位号。注明币种、数量阶梯和查询日期。未核实的字段标“待查”，不填猜测的料号或价格。
+## 5 改版
 
-## 5　改版时按位号核对差异
-
-默认从嘉立创 EDA 专业版导出同版本 BOM。接手 `.PcbDoc` 或 `.SchDoc` 时，用支持相应格式的工具读取。原理图和 PCB 都有时，分别导出后按板名、装配版本和位号比对。先查“待确认”和封装来源，再检查合并行。修订明细或回导 XLSX 后，核对匹配数、改动数和未匹配项，重新汇总。排序后的表不能按行号对齐。
-
-把有复用价值的修订限定在实际证据覆盖的范围。某型号在已确认的库中对应哪个封装，可以复用。某板 C7 暂时不装、这次采购临时换料、尚未核定的候选，仅留在本次工程。用下一块板的同类正例和一个反例复查，确认没有误改无关器件。
+Export matching versions from 嘉立创 EDA 专业版 by default. Read AD in compatible tools. Diff by key, never position. Count matched, changed and unmatched. Recheck 待确认, regenerate summary. Reuse verified mappings only within scope, test one positive and one counterexample.
 
 <a id="check"></a>
-## 6　交付前打开导出的文件
+## 6 交付检查
 
-- [ ] 核对板名、版次和装配版本。对照 SCH 与 PCB 列出只在一侧出现的位号，注明原因。
-- [ ] 按位号展开汇总，与明细逐项比对。每个实体恰好出现一次，各行数量等于位号数，合计一致。
-- [ ] 逐项核[国产优先](#selection)，含待确认料。漏比选、品牌不明或国外料缺依据 → 退回补选，不通过。
-- [ ] 抽查采样电阻的单位、芯片后缀、磁件图号、安规电容等级和有极性器件的方向。
-- [ ] 对封装变更逐项查原值和焊盘。复核脚序、脚距、限高和散热焊盘，未定项列出下一步。
-- [ ] 分开核对实装、未装和待确认数量。采购清单中没有候选封装、TBD 或未确认替代料。
-- [ ] 按本次板数复算净需求，核对库存、起订量、包装倍数和报价阶梯。逐一打开采购链接，核对品牌、型号后缀和封装。
-- [ ] 改版按位号列新增、删除、改值、换封装和装配状态变化。打开最终 XLSX，检查筛选、长型号、前导零和单位。
-
-交付时可直接写“本版 8 个位号，汇总 7 行。5 件可备料，C7 不装。C6 待核焊盘，F1 待核孔距与外形。”
+- [ ] Reopen XLSX. Match SCH/PCB/detail both ways. Explain all deltas including changed value, package, pinout, paste and population.
+- [ ] Expand summary → every physical ref exactly once. Reconcile qty by fitted/DNP/pending. No unconfirmed purchases.
+- [ ] [国产优先](#selection) covers pending parts too. Missing comparison, unknown origin or unjustified foreign choice → return for selection, no pass.
+- [ ] Spot-check mΩ, suffix, magnetic drawing, safety class, polarity. Verify links, stock, MOQ, pack, tiers, quantities, filters, long codes, units and leading zeros.
