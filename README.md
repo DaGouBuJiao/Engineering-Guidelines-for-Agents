@@ -18,7 +18,7 @@
 | 画图、审图 | [原理图](schematic/README.md) |
 | PCB | [共用规则](pcb/common.md)读一次，再读涉及的各篇，逐篇执行第 9 节 |
 | AC/DC | [隔离反激](pcb/隔离反激设计指南.md) |
-| 反激变压器设计、改绕 | [磁件与 Y 压仿真](pcb/隔离反激设计指南.md#transformer) |
+| Flyback transformer design or rewind | [Magnetics and Y-voltage simulation](pcb/隔离反激设计指南.md#transformer) |
 | DC/DC | [同步降压](pcb/同步降压设计指南.md) |
 | A/C 口 | [USB 快充协议与接口](pcb/USB快充协议与接口设计指南.md) |
 | 无线发射 | [全桥谐振逆变](pcb/全桥谐振逆变设计指南.md) |
