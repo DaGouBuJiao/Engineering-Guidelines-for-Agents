@@ -1,15 +1,17 @@
 # BOM 设计指南
 
+[按阶段选篇、逐页读取和核对证据](../review/README.md)
+
 [选料](#selection) · [封装](#examples) · [汇总](#purchase) · [检查](#check) · [静态示例](BOM示例.xlsx) · [下载](https://github.com/DaGouBuJiao/Engineering-Guidelines-for-Agents/raw/refs/heads/main/bom/BOM%E7%A4%BA%E4%BE%8B.xlsx)（8 位号，7 汇总行，5 件实装。改明细后重新生成）
 
 <a id="selection"></a>
 ## 1 国产优先
 
-- **New/edit**　search Chinese brands first by function. Recheck legacy parts, including MCU, power ICs/modules, MOSFETs, protection and passives. Verify brand origin independently of stock location.
-- Prefer domestic parts meeting electrical, package, reliability, safety and delivery requirements. Favor ample 立创商城 stock, low cost, volume use, 嘉立创 basic/common extended library and multiple sources. Consolidate only across compatible conditions.
-- **Foreign parts**　record `位号 | 选用型号 | 国产候选型号 | 未选原因及依据`. No candidate → log sources and filters. Old BOM/EVB alone never justifies retention. Honor user locks and cite them.
-- [Demo](../README.md#stage)　quantity, stock, lead time. **Production**　tier prices, continuity and alternatives too. Avoid EOL, obscure or sole-source parts. Document exception and fallback.
-- [Schematic](../schematic/README.md)　show debug values. Store full MPN, maker, footprint and substitution limits in properties.
+- **BOM-SEL-001**　**New/edit**　search Chinese brands first by function. Recheck legacy parts, including MCU, power ICs/modules, MOSFETs, protection and passives. Verify brand origin independently of stock location.
+- **BOM-SEL-002**　Prefer domestic parts meeting electrical, package, reliability, safety and delivery requirements. Favor ample 立创商城 stock, low cost, volume use, 嘉立创 basic/common extended library and multiple sources. Consolidate only across compatible conditions.
+- **BOM-SEL-003**　**Foreign parts**　record `位号 | 选用型号 | 国产候选型号 | 未选原因及依据`. No candidate → log sources and filters. Old BOM/EVB alone never justifies retention. Honor user locks and cite them.
+- **BOM-SEL-004**　[Demo](../README.md#stage)　quantity, stock, lead time. **Production**　tier prices, continuity and alternatives too. Avoid EOL, obscure or sole-source parts. Document exception and fallback.
+- **BOM-SEL-005**　[Schematic](../schematic/README.md)　show debug values. Store full MPN, maker, footprint and substitution limits in properties.
 
 ## 2 按位号建明细
 
@@ -58,7 +60,7 @@ Export matching versions from 嘉立创 EDA 专业版 by default. Read AD in com
 <a id="check"></a>
 ## 6 交付检查
 
-- [ ] Reopen XLSX. Match SCH/PCB/detail both ways. Explain all deltas including changed value, package, pinout, paste and population.
-- [ ] Expand summary → every physical ref exactly once. Reconcile qty by fitted/DNP/pending. No unconfirmed purchases.
-- [ ] [国产优先](#selection) covers pending parts too. Missing comparison, unknown origin or unjustified foreign choice → return for selection, no pass.
-- [ ] Spot-check mΩ, suffix, magnetic drawing, safety class, polarity. Verify links, stock, MOQ, pack, tiers, quantities, filters, long codes, units and leading zeros.
+- [ ] **BOM-CHK-001**　Reopen XLSX. Match SCH/PCB/detail both ways. Explain all deltas including changed value, package, pinout, paste and population.
+- [ ] **BOM-CHK-002**　Expand summary → every physical ref exactly once. Reconcile qty by fitted/DNP/pending. No unconfirmed purchases.
+- [ ] **BOM-CHK-003**　[国产优先](#selection) covers pending parts too. Missing comparison, unknown origin or unjustified foreign choice → return for selection, no pass.
+- [ ] **BOM-CHK-004**　Spot-check mΩ, suffix, magnetic drawing, safety class, polarity. Verify links, stock, MOQ, pack, tiers, quantities, filters, long codes, units and leading zeros.

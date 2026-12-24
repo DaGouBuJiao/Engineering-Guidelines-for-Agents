@@ -2,6 +2,8 @@
 
 按任务读取。默认嘉立创 EDA 专业版。保留用户手改。
 
+开工先按[项目复核流程](review/README.md)选阶段和拓扑，逐页读取适用正文。交付时按编号核实最终文件。[执行与交接](AGENTS.md) · [嘉立创封装比对](review/README.md#footprints)
+
 <a id="stage"></a>
 ## 项目阶段
 

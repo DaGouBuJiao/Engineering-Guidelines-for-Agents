@@ -1,5 +1,7 @@
 # 原理图设计指南
 
+[按阶段选篇、逐页读取和核对证据](../review/README.md)
+
 <a id="delivery"></a>
 [阶段](../README.md#stage) · [国产优先](../bom/README.md#selection) · [写作与交付](../writing/README.md#delivery)
 
@@ -45,11 +47,11 @@ One functional title per sheet. Keep calculations and shopping lists off-sheet. 
 
 ## 6 交图前打开最终 PDF
 
-- [ ] **Whole page**　Compare flow, grouping, density and returns side by side with the reference. Check cropping, sheets and overlaps.
-- [ ] **Local trace**　Ignore net names except supplies, grounds and boundary ports. Follow each local loop pin to pin. Need a label lookup? Reposition, rewire and re-export even if ERC passes.
-- [ ] **Target size + monochrome**　Check dense labels, units, dots, polarity and pins. Keep power/ground symbols and text clear of unrelated wires and junctions. Redraw apparent shorts.
-- [ ] Trace channels, crossings, power, feedback and both directions of cross-references. Test search/jump.
-- [ ] **Source**　ERC, highlight, 国产比选及国外料依据. **Style edit**　diff per-net (ref,pin) sets, names, values, footprints and population.
-- [ ] Match project, board, function, revision, date, page/total, variants and notes across PDF, source and BOM. Check fonts and searchable text.
+- [ ] **SCH-CHK-001**　**Whole page**　Compare flow, grouping, density and returns side by side with the reference. Check cropping, sheets and overlaps.
+- [ ] **SCH-CHK-002**　**Local trace**　Ignore net names except supplies, grounds and boundary ports. Follow each local loop pin to pin. Need a label lookup? Reposition, rewire and re-export even if ERC passes.
+- [ ] **SCH-CHK-003**　**Target size + monochrome**　Check dense labels, units, dots, polarity and pins. Keep power/ground symbols and text clear of unrelated wires and junctions. Redraw apparent shorts.
+- [ ] **SCH-CHK-004**　Trace channels, crossings, power, feedback and both directions of cross-references. Test search/jump.
+- [ ] **SCH-CHK-005**　**Source**　ERC, highlight, 国产比选及国外料依据. **Style edit**　diff per-net (ref,pin) sets, names, values, footprints and population.
+- [ ] **SCH-CHK-006**　Match project, board, function, revision, date, page/total, variants and notes across PDF, source and BOM. Check fonts and searchable text.
 
 **Style basis**　31 SchDoc files incl. revisions. 8,332/8,358 wire segments orthogonal. Colors and fonts are defaults only.

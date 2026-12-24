@@ -1,5 +1,7 @@
 # PCB design and review
 
+[按阶段选篇、逐页读取和核对证据](../review/README.md)
+
 For rigid MCU, sensor, mixed-signal, interface and power boards. [Constraints](#profile) → [placement](#floorplan) → [power](#power) and [signals](#signals) → [fabrication](#fab) → [review](#check). Add applicable [topology guides](../README.md#pcb). Follow device and fab rules for RF, memory buses, dense packages and special processes.
 
 Defaults · 嘉立创 EDA 专业版 · ordinary fabrication · mm · [Demo](../README.md#stage). Project constraints override defaults within electrical, safety and process limits.
@@ -69,6 +71,9 @@ Reserve fast and sensitive paths before general I/O. For each clock, PWM or swit
 <a id="copper"></a>
 ## 6 Copper and routing
 
+- **PCB-CU-001**　双层板默认顶底分别铺可用地铜，按电源域处理。逐层记录网络、禁布区、回流和未铺原因。隔离带、开关节点、天线和高阻敏感区按专篇和原厂限制避让。
+- **PCB-CU-002**　从重新铺铜后的最终文件逐层核实实铜、最窄处、过孔连接与回路。分别保留顶底层证据，不能只数铺铜对象。
+
 - Use native net pours for power stages and high-current paths. No fills or trace bridges on required pour paths. Remove islands, slivers and unintended stubs. Maximize useful GND/stable rails, minimize SW. Preserve keepouts. Report each layer’s copper union minus holes/slots over board area minus slots. Same denominator across revisions. Never inflate with isolated copper or SW wings.
 - **Voids**　Inspect both faces and each plane, especially under parts and between via rows. Derive keepouts from design constraints. Never project a same-layer gap onto other layers without a reason. Check through objects, insulation, coupling and return continuity. Recover usable copper or document the constraint.
 - **Pour verification**　Trace each required segment and return per state. On a fresh frozen copy omit track objects **before union**, keep poured copper, pads, rings and plated walls. Subtract holes/slots. No NPTH links or assumed component shorts. Required pour paths must survive. Flat plots alone cannot prove object type.
@@ -81,7 +86,12 @@ Reserve fast and sensitive paths before general I/O. For each clock, PWM or swit
 <a id="fab"></a>
 ## 7 Fabrication and assembly
 
-- Standard 嘉立创 footprints preferred. Align pin 1, view, actual terminals, maker land pattern, EVB and library. Mirror once. Verify pitch, pad exposure at worst placement, holes, height, mask, paste and first article. Include reserves. SMD R/C inch 0603/0805/1206 only by default, including reserves. No 0402 or >1206. Check power, pulses, voltage and biased capacitance.
+- **PCB-FP-001**　选型时按完整型号、后缀和立创料号查嘉立创官方器件及封装库，含预留位。记录检索来源、日期、器件与封装 UUID 或无匹配结果。
+- **PCB-FP-002**　官方封装与原厂推荐焊盘、端子和工艺相符时直接引用。名称、商城编号或外形相同不能证明引用了原库。保留库来源及版本。
+- **PCB-FP-003**　无匹配、原库冲突或用户锁定特殊工艺时，逐位号记检索记录、差异、原厂图纸页码、替代封装及复核人。自建或修改后标明来源，不能标成原库。没有例外时用全板来源表证明。
+- **PCB-FP-004**　从最终工程独立回读每个位号。逐个物理焊盘比对编号、位置、形状、尺寸、孔、镀层、阻焊和钢网。保留重号、分裂焊盘、散热焊盘及机械脚。对照原厂图、EVB、实物端子和库，核对视图、镜像一次、脚一、间距、高度和最差贴偏下露铜。装配阶段另查首件。
+- **PCB-FP-005**　对齐原理图、BOM 与板上位号，列出缺项和多项。来源、物理比对或例外依据缺失时暂停受影响的封装放行，确认错误则修正后重查。见[封装核查](../review/README.md#footprints)。
+- **PCB-RC-001**　SMD R/C inch 0603/0805/1206 only by default, including reserves. No 0402 or >1206. Check power, pulses, voltage and biased capacitance.
 - Ordinary through vias, tent both faces by default. No blind/buried/micro or via-in-pad, including same net. Overlay drill and ring with SMD pads/openings on both faces including tolerance. Exempt only designed component holes. Verify finished copper, drilling, plating, annulus, hole/edge gaps, mask dams, solder bridges, exposed-pad paste windows and wicking. Check stencil exclusions for tabs, test points, hand solder and DNP.
 - Overlay original/fab silk with mask, edges and slots. Meet fab clearance even without overlap. Keep outlines intact, reposition/rotate or share borders before clipping. Only tented-via interruptions tolerable. Check both views, refs, pin 1, polarity, VIN/VOUT/GND and insertion marks. Check clipped borders, pad/slot clearances, fab minimum stroke and probe angle/ground clip. Show hidden marks on assembly view.
 
