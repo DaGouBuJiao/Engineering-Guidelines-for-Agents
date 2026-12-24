@@ -16,7 +16,7 @@
 |---|---|
 | 选型、改版、备料 | [国产优先](bom/README.md#selection) · [BOM 检查](bom/README.md#check) · [Excel 示例](bom/BOM示例.xlsx) |
 | 画图、审图 | [原理图](schematic/README.md) |
-| PCB | [共用规则](pcb/common.md)读一次，再读涉及的各篇，逐篇执行第 9 节 |
+| PCB design and review | [General PCB guide](pcb/common.md) · [Stage checklist](pcb/common.md#check) · Add applicable topology guides and their §9 checks |
 | AC/DC | [隔离反激](pcb/隔离反激设计指南.md) |
 | Flyback transformer design or rewind | [Magnetics and Y-voltage simulation](pcb/隔离反激设计指南.md#transformer) |
 | DC/DC | [同步降压](pcb/同步降压设计指南.md) |
