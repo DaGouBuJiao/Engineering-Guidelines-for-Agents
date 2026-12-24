@@ -33,16 +33,27 @@ def rectangle(bounds):
                      for x, y, op in [(a,b,2), (c,b,1), (c,d,1), (a,d,1), (a,b,1)])
 
 
-def artwork(path, top=(P, S), bottom=(P, S), extra="", drill=""):
+def artwork(path, top=(P, S), bottom=(P, S), extra="", drill="", stitches=None):
     header = "%FSLAX45Y45*%\n%MOMM*%\n%ADD10C,1.200*%\n"
     labels = {}
     with ZipFile(path, "w") as z:
         z.writestr("Gerber_BoardOutlineLayer.GKO", header + rectangle([0, 0, 30, 10]) + "\nM02*")
-        z.writestr("Drill_PTH_Through.DRL", "M48\nMETRIC,LZ,0000.00000\nT01C0.80\n%\nT01\n"
+        flashes = {}
+        if stitches is not None:
+            line = "T02\nX8.0Y-5.0\n"
+            code = "T02C" + stitches.get("bore", "0.30") + "\n"
+            drill += code + line
+            if stitches.get("via_file", True):
+                z.writestr("Drill_PTH_Through_Via.DRL",
+                           ";TYPE=PLATED\nM48\nMETRIC,LZ,0000.00000\n" + code + "%\n" + line + "M30")
+            for key in stitches.get("layers", "TB"):
+                flashes[key] = ("%ADD11C," + stitches.get("od", "0.50") + "*%\n"
+                                + VIA.replace("G54D10", "G54D11"))
+        z.writestr("Drill_PTH_Through.DRL", ";TYPE=PLATED\nM48\nMETRIC,LZ,0000.00000\nT01C0.80\n%\nT01\n"
                    "X2.0Y-5.0\nX20.0Y-5.0\n" + drill + "\nM30")
         for key, regions in [("T", top), ("B", bottom)]:
             lines = [header, "G04 Pad Start*", "G54D10*", "G01X200000Y-500000D03*",
-                     "G01X2000000Y-500000D03*", "G04 Pad End*", extra if key == "B" else "",
+                     "G01X2000000Y-500000D03*", "G04 Pad End*", extra if key == "B" else "", flashes.get(key, ""),
                      f"G04 Copper Areas: {len(regions)}*", "G04 Copper Start*"]
             labels[key] = []
             for i, (net, role, bounds) in enumerate(regions):
@@ -51,6 +62,30 @@ def artwork(path, top=(P, S), bottom=(P, S), extra="", drill=""):
                 labels[key].append([key + str(i), net, role, (c-a)*(d-b)])
             z.writestr(LAYERS[key], "\n".join(lines + ["G04 Copper End*", "M02*"]))
     return dict(layers=labels, artwork_sha256=sha(path), source="map.txt")
+
+
+class TestStitchDistribution(unittest.TestCase):
+    def test_only_shared_area_with_no_holes(self):
+        from flyback_ground import mask, stitch_distribution
+        a, b = mask([0, 0, 10, 4]), mask([2, 0, 12, 4])
+        shared, distant = stitch_distribution(a, b, [], 1)
+        self.assertEqual(shared.area, 32)
+        self.assertTrue(distant.equals(shared))
+
+    def test_same_count_different_distribution(self):
+        from flyback_ground import mask, stitch_distribution
+        g = mask([0, 0, 10, 4])
+        _, cluster = stitch_distribution(g, g, [(2, 2), (3, 2)], 2)
+        _, spread = stitch_distribution(g, g, [(2, 2), (8, 2)], 2)
+        self.assertLess(spread.area, cluster.area)
+        self.assertAlmostEqual(spread.area, 40 - 8 * 3.141593, delta=.003)
+
+    def test_reject_unshared_or_invalid_stitches(self):
+        from flyback_ground import mask, stitch_distribution
+        a, b = mask([0, 0, 10, 4]), mask([2, 0, 12, 4])
+        for pts, radius in (([(1, 2)], 3), ([(float("nan"), 1)], 1), ([], 0)):
+            with self.assertRaises(ValueError):
+                stitch_distribution(a, b, pts, radius)
 
 
 class TestReview(unittest.TestCase):
@@ -99,6 +134,61 @@ class TestReview(unittest.TestCase):
             rc = main(["check", self.d / "plan.json", self.d / "report.json"])
         self.assertEqual(rc, code, stream.getvalue())
         return json.loads(stream.getvalue())
+
+    def window(self, use, net="PGND", box=(12.2, 3, 13.8, 6)):
+        self.p["ground"]["windows"] = dict(w=dict(
+            domain="PGND", layer="T", area=list(box), use=use, net=net))
+        self.r["ground"]["window_checks"] = dict(w=dict(
+            reason="limited to quiet return", alternative="checked narrower branch",
+            evidence="split.txt"))
+
+    def test_window_does_not_count_supplement_as_reference(self):
+        self.window("ground")
+        self.run_case(0)
+        self.window("reference")
+        self.assertIn("window artwork mismatch", self.run_case(1)["fail"][0])
+
+    def test_functional_window_requires_correct_net_and_evidence(self):
+        self.plot(top=(("PGND", "supplement", [1,0,12,10]), S,
+                       ("DRAIN", "other", [12.1,0,14,10])))
+        self.p["ground"]["exclude"].append(dict(
+            layer="T", kind="occupied", basis="local", area=[12,0,14,10],
+            reason="functional", evidence="map.txt"))
+        self.audit(1, [12,0,14,10])
+        self.window("functional", "DRAIN")
+        self.run_case(0)
+        self.r["ground"]["window_checks"]["w"]["evidence"] = "missing.txt"
+        self.run_case(2)
+        self.window("functional", "AUX")
+        self.run_case(1)
+        self.window("clear", None)
+        self.run_case(1)
+
+    def test_ac_functional_window_requires_the_planned_conductor(self):
+        for net, rc in (("L", 0), ("L_F", 1), (None, 1)):
+            with self.subTest(net=net):
+                regions = ((net, "other", [.1, 1, .9, 9]),) if net else ()
+                self.plot(top=(P, S, *regions))
+                self.window("functional", "L", box=(.2, 2, .8, 8))
+                self.run_case(rc)
+
+    def test_ac_functional_window_does_not_allow_ground(self):
+        self.plot(top=(P, S, ("N", "other", [.1, 1, .9, 9]),
+                       ("PGND", "supplement", [.5, .2, 1.2, .6])))
+        self.window("functional", "N", box=(.2, 2, .8, 8))
+        rows = self.run_case(1)["ground_checks"]
+        self.assertTrue(any(r.get("window") == "w" and r["status"] == "PASS" for r in rows))
+
+    def test_window_never_exempts_a_ground_gap(self):
+        self.plot(top=(("PGND", "supplement", [1,0,12,10]), S))
+        self.window("clear", None)
+        rows = self.run_case(1)["ground_checks"]
+        self.assertTrue(any(r.get("window") == "w" and r["status"] == "PASS" for r in rows))
+        self.assertTrue(any(r.get("missing_mm2") == 20 for r in rows))
+
+    def test_window_excludes_drill(self):
+        self.window("ground", box=(1.8, 4.8, 2.2, 5.2))
+        self.run_case(1)
 
     def test_complete(self):
         self.run_case(0)
@@ -207,6 +297,45 @@ class TestReview(unittest.TestCase):
         fail, = self.run_case(1)["fail"]
         self.assertIn("10b B SGND", fail)
 
+    def stitched(self, **kwargs):
+        self.p["ground"]["domains"]["PGND"].update(stitch_vias=[[8, 5]], stitch_evidence="split.txt")
+        self.plot(stitches=kwargs.pop("stitches", {}), **kwargs)
+
+    def test_internal_stitch_only(self):
+        self.stitched()
+        checks = self.run_case(0)["ground_checks"]
+        self.assertEqual([r["internal_stitches"] for r in checks if r["gate"] == "13b"], [1, 1])
+        self.p["ground"]["domains"]["PGND"].pop("stitch_evidence")
+        self.run_case(2)
+
+    def test_unlisted_stitch(self):
+        self.plot(stitches={})
+        self.assertEqual(len(self.run_case(1)["fail"]), 2)
+
+    def test_reject_incomplete_or_wrong_stitch(self):
+        for case in (dict(layers="T"), dict(via_file=False), dict(od="0.60"), dict(bore="0.40")):
+            with self.subTest(case=case):
+                self.stitched(stitches=case)
+                self.assertTrue(any("stitch" in v for v in self.run_case(1)["fail"]))
+
+    def test_stitch_cannot_bridge_a_missing_pour(self):
+        self.stitched(bottom=(("PGND", "supplement", [1,0,8.1,10]), S))
+        self.assertTrue(any("outside supplement" in v for v in self.run_case(1)["fail"]))
+
+    def test_stitch_cannot_hide_inside_pad_or_other_drill(self):
+        self.stitched(extra=VIA.replace("Via", "Pad"))
+        self.assertTrue(any("stitch on pad" in v for v in self.run_case(1)["fail"]))
+        self.stitched(drill="X8.5Y-5.0\n")
+        self.assertTrue(any("other drill" in v for v in self.run_case(1)["fail"]))
+
+    def test_stitch_does_not_mask_functional_contacts(self):
+        self.stitched(extra=TRACE.replace("2100000", "800000").replace("2800000", "900000"))
+        self.assertIn("13b B", self.run_case(1)["fail"][0])
+        self.stitched(bottom=(P, S, ("PGND", "other", [8,5,9,6])))
+        self.assertIn("13b B", self.run_case(1)["fail"][0])
+        self.stitched(extra=VIA)
+        self.assertTrue(any("stitch" in v for v in self.run_case(1)["fail"]))
+
     def test_via_bypass(self):
         self.plot(extra=VIA)
         fail, = self.run_case(1)["fail"]
@@ -287,9 +416,45 @@ class TestReview(unittest.TestCase):
         record = dict(basis=entry["basis"], layer=entry["layer"], limit=limit,
                       evidence="split.txt", alternative="narrower routing checked against mask")
         if entry["basis"] == "projection":
-            record.update(net=entry["net"], source_layer=entry["source_layer"])
+            record.update(net=entry["net"], source_layer=entry["source_layer"],
+                          mechanism="coupling", rationale="limit capacitive injection into return")
         self.r["ground"].setdefault("exclusion_checks", {})[str(i)] = record
         return record
+
+    def test_same_layer_rule_cannot_authorize_opposite_mask(self):
+        cut = ("PGND", "supplement", [1,0,12,10])
+        self.plot(top=(cut,S))
+        self.p["ground"]["exclude"].append(dict(
+            layer="T", basis="projection", net="HV", source_layer="B", kind="keepout",
+            decision="keep", area=[12,0,14,10], reason="startup",
+            evidence="map.txt", review="split.txt"))
+        audit = self.audit(1, [12,0,14,10])
+        audit["mechanism"] = "same_layer"
+        self.assertIn("across dielectric", self.run_case(1)["fail"][0])
+        del audit["mechanism"]
+        self.run_case(2)
+        audit["mechanism"] = "coupling"
+        del audit["rationale"]
+        self.run_case(2)
+        self.p["ground"]["exclude"][1]["decision"] = "remove"
+        self.assertIn("uncovered ground", self.run_case(1)["fail"][0])
+        self.plot()
+        self.run_case(0)
+
+    def test_removed_gate_margin_does_not_hide_missing_ground_near_drain(self):
+        self.plot(top=(("PGND", "supplement", [1,0,11,10]), S))
+        for net, decision, left in (("P_G", "remove", 11), ("P_SW", "keep", 12)):
+            self.p["ground"]["exclude"].append(dict(
+                layer="T", basis="projection", source_layer="B", net=net,
+                kind="keepout", area=[left,0,14,10], decision=decision,
+                reason="compare gate and drain", evidence="map.txt", review="split.txt"))
+        self.audit(2, [12,0,14,10])
+        rows = self.run_case(1)["ground_checks"]
+        missing = [r["missing_mm2"] for r in rows if r.get("missing_mm2")]
+        self.assertEqual(missing, [10])
+        self.plot(top=(("PGND", "supplement", [1,0,12,10]), S))
+        self.audit(2, [12,0,14,10])
+        self.run_case(0)
 
     def test_reviewed_projection_cannot_hide_oversized_window(self):
         cut = ("PGND", "supplement", [1,0,12,10])

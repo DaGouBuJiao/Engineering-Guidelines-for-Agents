@@ -69,7 +69,7 @@ def flash(xy, tool):
     return LineString([(x-a+r, y-b+r), (x+a-r, y+b-r)]).buffer(r, 32)
 
 
-def gerber(lines, outline=False):
+def gerber(lines, outline=False, vias=None):
     """Read the EasyEDA millimetre 4.5 export. Retain regions apart from other copper."""
     tools, pours, objects, pads = {}, [], [], {}
     region = last = tool = count = None
@@ -121,6 +121,8 @@ def gerber(lines, outline=False):
             shape = flash(xy, tool)
             if section == "Pad":
                 pads.setdefault(xy, []).append(shape)
+            elif vias is not None:
+                vias.setdefault(xy, []).append((tool, shape))
             objects.append(shape)
         elif op == "1":
             supported(section == "Track" and last and tool and tool[0] == "C", "unsupported stroke")
@@ -135,7 +137,7 @@ def gerber(lines, outline=False):
     return pours, objects, pads
 
 
-def drills(lines):
+def drills(lines, hits=None):
     supported("METRIC,LZ,0000.00000" in lines and lines[-1] == "M30", "drill format")
     sizes = {}
     tool = None
@@ -151,10 +153,14 @@ def drills(lines):
         else:
             m = re.fullmatch(r"X(-?\d+\.\d+)Y(-?\d+\.\d+)", line)
             supported(m and tool, "unsupported drill command")
-            yield Point(float(m[1]), -float(m[2])).buffer(tool, 32)
+            xy = float(m[1]), -float(m[2])
+            hole = Point(xy).buffer(tool, 32)
+            if hits is not None:
+                hits.setdefault(xy, []).append((tool, hole))
+            yield hole
 
 
-def load_plot(path, layers):
+def load_plot(path, layers, features=None):
     with ZipFile(path) as archive:
         names = archive.namelist()
         require(len(set(names)) == len(names), "duplicate ZIP member")
@@ -170,18 +176,109 @@ def load_plot(path, layers):
                           for n in names if n != "Gerber_BoardOutlineLayer.GKO"),
                   "additional mechanical layers")
         board = gerber(lines("Gerber_BoardOutlineLayer.GKO"), True)
-        holes = unary_union([hole for name in sorted(drill_files) for hole in drills(lines(name))])
+        bores = []
+        for name in sorted(drill_files):
+            source, hits = lines(name), {}
+            bores.extend(drills(source, hits))
+            if features is not None:
+                features["drills"][name] = (hits, ";TYPE=PLATED" in source and ";TYPE=NON_PLATED" not in source)
+        holes = unary_union(bores)
         supported(not holes.is_empty, "no drill hits for through-hole anchors")
         plots = {}
         for key, name in layers.items():
             try:
-                plots[key] = gerber(lines(name))
+                vias = {}
+                plots[key] = gerber(lines(name), vias=vias)
+                if features is not None:
+                    features["vias"][key] = vias
             except (Unsupported, GEOSException, UnicodeError) as exc:
                 plots[key] = str(exc)
         return board, holes, plots
 
 
-def connectivity(primary, domain, copper, holes, pads, others):
+def stitch_distribution(top, bottom, centers, radius_mm):
+    """Return pre-drill overlap and the subset far from verified stitch centers.
+
+    Use one return path at a time. This is a geometric screen, not a test of
+    electrical connectivity. The caller verifies the rings, plating and cuts.
+    """
+    require(type(radius_mm) in (int, float) and math.isfinite(radius_mm) and radius_mm > 0,
+            "positive stitch review radius in mm")
+    overlap = top.intersection(bottom)
+    discs = []
+    for xy in centers:
+        require(isinstance(xy, (list, tuple)) and len(xy) == 2 and
+                all(type(v) in (int, float) and math.isfinite(v) for v in xy),
+                "invalid stitch center")
+        point = Point(xy)
+        require(overlap.contains(point), "stitch center outside two-layer overlap")
+        discs.append(point.buffer(radius_mm, 64))
+    return overlap, overlap.difference(unary_union(discs)) if discs else overlap
+
+
+def stitch_exceptions(domains, plots, features, mapping, proof, emit):
+    """Whitelist individual ring objects and drill walls, never a spatial cutout."""
+    accepted = {}
+    for net, domain in domains.items():
+        if "stitch_vias" not in domain:
+            continue
+        require(domain["side"] == "primary", "stitch list only for supplemental primary copper")
+        points = domain["stitch_vias"]
+        require(isinstance(points, list) and points and all(
+            isinstance(x, list) and len(x) == 2 and all(type(y) in (float, int) and math.isfinite(y)
+                                                       for y in x) for x in points), "stitch coordinates")
+        coords = set(map(tuple, points))
+        require(len(coords) == len(points), "duplicate stitch coordinates")
+        if not proof(domain.get("stitch_evidence")):
+            emit(["13b"], "*", net, "HOLD", "missing native stitch evidence")
+        if len(plots) != 2 or any(isinstance(plot, str) for plot in plots.values()):
+            emit(["13b"], "*", net, "HOLD", "stitches require two readable copper layers")
+            continue
+        surfaces = {}
+        for key, (pours, _, _) in plots.items():
+            labels = mapping.get(key)
+            if (isinstance(labels, list) and len(labels) == len(pours)
+                    and all(isinstance(label, list) and len(label) == 4 for label in labels)):
+                surfaces[key] = unary_union([p for p, label in zip(pours, labels)
+                                             if label[1:3] == [net, "supplement"]])
+        if len(surfaces) != 2:
+            emit(["13b"], "*", net, "HOLD", "stitches need both pour mappings")
+            continue
+        # The EasyEDA combined PTH file includes its via-only subset.
+        pth = {"Drill_PTH_Through.DRL", "Drill_PTH_Through_Via.DRL"}
+        valid = set()
+        for xy in sorted(coords):
+            hits = {name: (d[xy], plated) for name, (d, plated) in features["drills"].items() if xy in d}
+            if set(hits) != pth or not all(plated and len(items) == 1 and items[0][0] == .15
+                                           for items, plated in hits.values()):
+                emit(["13b"], "*", net, "FAIL", "stitch PTH or via drill mismatch", xy_mm=list(xy))
+                continue
+            for key, region in surfaces.items():
+                rings = features["vias"][key].get(xy, [])
+                if (len(rings) != 1 or rings[0][0] != ("C", .25, .25)
+                        or not region.contains_properly(rings[0][1])):
+                    emit(["13b"], key, net, "FAIL", "stitch ring absent or outside supplement", xy_mm=list(xy))
+                    break
+            else:
+                valid.add(xy)
+        # Keep all unrelated flashes and walls, even when they overlap the accepted ring.
+        walls = unary_union([hole.boundary for hits, _ in features["drills"].values()
+                             for xy, items in hits.items() if xy not in valid for _, hole in items])
+        for key in surfaces:
+            rings = {id(features["vias"][key][xy][0][1]) for xy in valid}
+            # Check full disks too. The normal copper check subtracts the drill
+            # interior and deliberately exempts the anchor land.
+            pads = plots[key][2]
+            lands = unary_union([g for group in pads.values() for g in group])
+            for xy in sorted(valid):
+                ring = features["vias"][key][xy][0][1]
+                if ring.intersects(lands) or ring.intersects(walls):
+                    emit(["13b"], key, net, "FAIL", "stitch on pad or other drill", xy_mm=list(xy))
+            accepted[key, net] = rings, walls
+    return accepted
+
+
+def connectivity(primary, domain, copper, holes, pads, others, stitches=None):
     """Test the pour alone. Tracks and vias may not join otherwise disjoint pieces."""
     pieces = parts(copper)
     info = {"components": len(pieces), "anchor": domain.get("anchor")}
@@ -204,7 +301,10 @@ def connectivity(primary, domain, copper, holes, pads, others):
             return "FAIL", "no direct connection to anchor", dict(info, **example(piece))
     if primary:
         # Cut out the allowed pad. Even a point contact elsewhere is a bypass.
-        neighbors = unary_union([g for g in others if g is not land] + [holes.boundary])
+        allowed, walls = stitches if stitches is not None else (set(), holes.boundary)
+        if stitches is not None:
+            info["internal_stitches"] = len(allowed)
+        neighbors = unary_union([g for g in others if g is not land and id(g) not in allowed] + [walls])
         extra = copper.intersection(neighbors).difference(land)
         if not extra.is_empty:
             return "FAIL", "contact outside the single anchor", dict(info, **example(extra))
@@ -268,6 +368,18 @@ def audit_exclusions(plan, report, board, zones, proof, text, emit):
         if basis == "projection" and valid:
             valid = (record.get("net") == item.get("net")
                      and record.get("source_layer") == item.get("source_layer"))
+        # A matching polygon does not establish an electrical reason to block another layer.
+        if basis == "projection" and isinstance(record, dict):
+            mechanism = record.get("mechanism")
+            copied = mechanism == "same_layer"
+            if copied or mechanism not in ("insulation", "multilayer", "coupling", "return_path") or not text(record.get("rationale")):
+                for net, zone in zones.items():
+                    region = area.intersection(zone)
+                    if region.area > 0:
+                        gate = "13a" if plan["domains"][net]["side"] == "primary" else "10a"
+                        emit([gate], layer, net, "FAIL" if copied else "HOLD",
+                             "same-layer rule used across dielectric" if copied else "missing projection basis",
+                             exclude_index=i, **example(region))
         excess = area.difference(mask(record["limit"])) if valid else area
         if valid and excess.area == 0:
             continue
@@ -282,6 +394,44 @@ def audit_exclusions(plan, report, board, zones, proof, text, emit):
             else:
                 emit([gate], layer, net, "HOLD", "missing independent exclusion check",
                      exclude_index=i, unchecked_mm2=region.area, **example(region))
+
+
+def inspect_windows(plan, report, layer, zones, labels, pours, holes, bare, proof, text, emit):
+    """Check specified witness areas on real artwork without changing any exclusions."""
+    windows = plan.get("windows", {})
+    records = report.get("window_checks", {})
+    require(isinstance(windows, dict) and isinstance(records, dict) and
+            set(records) <= set(windows), "invalid ground window index")
+    for name, spec in windows.items():
+        require(text(name) and isinstance(spec, dict) and spec.get("layer") in plan["layers"],
+                "invalid ground window or layer")
+        if spec["layer"] != layer:
+            continue
+        domain, use = spec.get("domain"), spec.get("use")
+        require(domain in zones and use in ("functional", "reference", "ground", "clear"),
+                "invalid window domain or use")
+        primary = plan["domains"][domain]["side"] == "primary"
+        gate = "13a" if primary else "10a"
+        region = mask(spec["area"])
+        require(zones[domain].covers(region), "window outside ground domain")
+        if use == "clear":
+            target = bare
+        else:
+            net = spec.get("net")
+            require(text(net) and (net == domain if use != "functional"
+                                   else net not in zones), "window net / use mismatch")
+            role = ("supplement" if primary else "return") if use == "ground" else "other"
+            target = unary_union([p for p, (_, n, r, _) in zip(pours, labels)
+                                  if n == net and r == role]).difference(holes)
+        missing = region.difference(target)
+        record = records.get(name)
+        complete = (isinstance(record, dict) and text(record.get("reason")) and
+                    text(record.get("alternative")) and proof(record.get("evidence")))
+        status = "FAIL" if missing.area > 0 else ("PASS" if complete else "HOLD")
+        why = {"FAIL": "window artwork mismatch", "HOLD": "missing window review",
+               "PASS": "window verified"}[status]
+        emit([gate], layer, domain, status, why, window=name, use=use,
+             mismatch_mm2=missing.area, **(example(missing) if missing.area else {}))
 
 
 def inspect(plan, report, path, proof, text, rows):
@@ -300,7 +450,8 @@ def inspect(plan, report, path, proof, text, rows):
     if not proof(plan.get("evidence")) or not proof(report.get("source")):
         emit(both, "*", "*", "HOLD", "missing mask basis or native net mapping")
         return
-    board, holes, plots = load_plot(path, layers)
+    features = dict(vias={}, drills={})
+    board, holes, plots = load_plot(path, layers, features)
     zones = {}
     for net, d in domains.items():
         if not text(d.get("anchor")):
@@ -355,6 +506,7 @@ def inspect(plan, report, path, proof, text, rows):
         exclusions.append((target, kind, shape))
     mapping = report.get("layers", {})
     require(set(mapping) <= set(layers), "unknown ground layer")
+    stitches = stitch_exceptions(domains, plots, features, mapping, proof, emit)
     for layer, plot in plots.items():
         if isinstance(plot, str):
             emit(both, layer, "*", "HOLD", plot)
@@ -380,6 +532,7 @@ def inspect(plan, report, path, proof, text, rows):
         available = board.difference(unary_union([holes] + [g for _, g in skip]))
         # Measure the visible void before *any* claimed exclusion, including AC.
         bare = board.difference(unary_union([holes, *objects, *pours]))
+        inspect_windows(plan, report, layer, zones, labels, pours, holes, bare, proof, text, emit)
         unknown = available.difference(unary_union(list(zones.values())))
         if full and unknown.area > 0:
             emit(both, layer, "*", "HOLD", "unassigned board area",
@@ -391,7 +544,10 @@ def inspect(plan, report, path, proof, text, rows):
             required = available.intersection(zones[net])
             copper = unary_union(selected).difference(holes)
             if primary and not ac.is_empty:
-                required = required.difference(ac)
+                # Node the AC boundary and keepouts in one overlay. Sequential
+                # cuts can leave rounding slivers on shared diagonal edges.
+                excluded = unary_union([holes, ac] + [g for _, g in skip])
+                required = board.intersection(zones[net]).difference(excluded)
                 # Include every supplemental G36 feed, even in occupied areas.
                 hit = copper.intersection(ac)
                 invaded = hit.area > 0
@@ -417,7 +573,7 @@ def inspect(plan, report, path, proof, text, rows):
                 emit([a], layer, net, "FAIL", "ground outside domain or in keepout", **example(excess))
             selected_ids = {id(g) for g in selected}
             other = objects + [g for g in pours if id(g) not in selected_ids]
-            state, why, info = connectivity(primary, d, copper, holes, pads, other)
+            state, why, info = connectivity(primary, d, copper, holes, pads, other, stitches.get((layer, net)))
             emit([b], layer, net, state, why, **info)
     audit_exclusions(plan, report, board, zones, proof, text, emit)
 
