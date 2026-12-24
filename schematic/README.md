@@ -32,7 +32,7 @@ Landscape A4 single function, A3 full PSU. One electrical grid, snap pin ends. M
 - Orthogonal wires. Solid T junctions, stagger four-way joins. Allow perpendicular crossings without a dot between distinct nets. Never split a loop to avoid a crossing. Snap labels, ports and power symbols. Verify by net highlight.
 - Draw local filter, divider, compensation, sense and tank paths through return. Supply up, ground down. Show distinct ground nets and actual link. Never unify labels across a series part.
 - **Example**　Buck with direct feedback → stack the divider beside FB, output above, return below. Draw the tap to FB and show any feedforward capacitor across the upper resistor. A detached divider sharing only an FB label fails.
-- **Generators**　Route local nets by default. Move/rotate parts or widen the block if routing fails. Flag unresolved pins. Never fall back to labeled stubs.
+- **Generators**　Check local pin connectivity by wire geometry and junctions alone. If split, move/rotate parts or widen the block and reroute. Report unresolved pins. No labeled-stub fallback.
 - **Long runs**　paired ports at boundaries, consistent scope/prefix/channel. Align label with wire. Give both destination sheets/zones separately from net names. Update after pagination.
 
 <a id="assembly-options"></a>
@@ -47,7 +47,7 @@ One functional title per sheet. Keep calculations and shopping lists off-sheet. 
 
 - [ ] **Whole page**　Compare flow, grouping, density and returns side by side with the reference. Check cropping, sheets and overlaps.
 - [ ] **Local trace**　Ignore net names except supplies, grounds and boundary ports. Follow each local loop pin to pin. Need a label lookup? Reposition, rewire and re-export even if ERC passes.
-- [ ] **Target size + monochrome**　densest labels, units, dots, polarities, pins, junctions legible.
+- [ ] **Target size + monochrome**　Check dense labels, units, dots, polarity and pins. Keep power/ground symbols and text clear of unrelated wires and junctions. Redraw apparent shorts.
 - [ ] Trace channels, crossings, power, feedback and both directions of cross-references. Test search/jump.
 - [ ] **Source**　ERC, highlight, 国产比选及国外料依据. **Style edit**　diff per-net (ref,pin) sets, names, values, footprints and population.
 - [ ] Match project, board, function, revision, date, page/total, variants and notes across PDF, source and BOM. Check fonts and searchable text.
