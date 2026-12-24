@@ -3,7 +3,9 @@
 <a id="delivery"></a>
 [阶段](../README.md#stage) · [国产优先](../bom/README.md#selection) · [写作与交付](../writing/README.md#delivery)
 
-Default 嘉立创 EDA 专业版. Match the clearest existing sheet. Preserve user edits. Style only → snapshot netlist first, no electrical edits.
+Default 嘉立创 EDA 专业版. Preserve user edits. Style only → snapshot netlist first, no electrical edits.
+
+**Order**　Open a matching vendor DEMO/EVB or approved sheet. Trace its main path and one dense local loop. Draw the power path and return first → group peripherals at their IC pins → wire each loop → align and annotate. Apply to inherited blocks in scope. Never place unrelated parts in rows before routing.
 
 ## 1 主通路
 
@@ -27,8 +29,10 @@ Landscape A4 single function, A3 full PSU. One electrical grid, snap pin ends. M
 
 ## 4 连接
 
-- Orthogonal wires. Solid T junctions, stagger four-way joins. Unconnected crossings perpendicular, no dot. Snap labels, ports and power symbols. Verify by net highlight.
+- Orthogonal wires. Solid T junctions, stagger four-way joins. Allow perpendicular crossings without a dot between distinct nets. Never split a loop to avoid a crossing. Snap labels, ports and power symbols. Verify by net highlight.
 - Draw local filter, divider, compensation, sense and tank paths through return. Supply up, ground down. Show distinct ground nets and actual link. Never unify labels across a series part.
+- **Example**　Buck with direct feedback → stack the divider beside FB, output above, return below. Draw the tap to FB and show any feedforward capacitor across the upper resistor. A detached divider sharing only an FB label fails.
+- **Generators**　Route local nets by default. Move/rotate parts or widen the block if routing fails. Flag unresolved pins. Never fall back to labeled stubs.
 - **Long runs**　paired ports at boundaries, consistent scope/prefix/channel. Align label with wire. Give both destination sheets/zones separately from net names. Update after pagination.
 
 <a id="assembly-options"></a>
@@ -41,7 +45,8 @@ One functional title per sheet. Keep calculations and shopping lists off-sheet. 
 
 ## 6 交图前打开最终 PDF
 
-- [ ] **Whole page**　flow, domains, returns, no clipping, missing sheets or overlaps.
+- [ ] **Whole page**　Compare flow, grouping, density and returns side by side with the reference. Check cropping, sheets and overlaps.
+- [ ] **Local trace**　Ignore net names except supplies, grounds and boundary ports. Follow each local loop pin to pin. Need a label lookup? Reposition, rewire and re-export even if ERC passes.
 - [ ] **Target size + monochrome**　densest labels, units, dots, polarities, pins, junctions legible.
 - [ ] Trace channels, crossings, power, feedback and both directions of cross-references. Test search/jump.
 - [ ] **Source**　ERC, highlight, 国产比选及国外料依据. **Style edit**　diff per-net (ref,pin) sets, names, values, footprints and population.
