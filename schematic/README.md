@@ -4,7 +4,7 @@
 
 新图默认用嘉立创 EDA 专业版。改老图先选同项目里排得最清楚的一页作样板，沿用图框、符号、网名、位号和标注顺序。只改风格时保留手改内容，改前导出网表，改后按位号和脚号比对。
 
-图名、图注和版本说明遵循[《资料写作与排版指南》](https://github.com/DaGouBuJiao/Writing-and-Layout-Guidelines-for-Agents)。在线查看最新版本，离线可直接读文末附录。
+图名、图注和版本说明遵循[《资料写作与排版指南》](../writing/README.md)。文末附录保留全文，单独下载本页也能查阅。
 
 ## 1　先摆主通路，再摆外围
 
@@ -108,7 +108,7 @@
 
 ## 附录　资料写作与排版指南
 
-[Writing and Layout Guidelines for Agents · GitHub 最新版](https://github.com/DaGouBuJiao/Writing-and-Layout-Guidelines-for-Agents)　·　下方收录 2026 年 12 月 24 日核对的全文。
+[Writing and Layout Guidelines for Agents · 仓库正文](../writing/README.md)　·　下方收录 2026 年 12 月 24 日核对的全文。
 
 <details>
 <summary>展开《资料写作与排版指南》全文</summary>
