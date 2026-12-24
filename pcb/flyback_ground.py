@@ -248,6 +248,42 @@ def ac_boundary(spec, board, zones, domains, proof, emit):
     return region
 
 
+def audit_exclusions(plan, report, board, zones, proof, text, emit):
+    """Check each subtraction before union. A second mask must not hide an overreach."""
+    checks = report.get("exclusion_checks", {})
+    require(isinstance(checks, dict), "exclusion_checks must be an index map")
+    items = plan["exclude"]
+    require(set(checks) <= {str(i) for i in range(len(items))}, "unknown exclusion index")
+    for i, item in enumerate(items):
+        basis = item.get("basis")
+        if basis == "projection" and item.get("decision") == "remove":
+            continue
+        layer = item["layer"]
+        area = mask(item["area"]).intersection(board)
+        record = checks.get(str(i))
+        valid = (isinstance(record, dict) and record.get("basis") == basis
+                 and record.get("layer") == layer and record.get("limit") is not None
+                 and text(record.get("alternative")) and proof(record.get("evidence"))
+                 and record["evidence"] != item.get("evidence"))
+        if basis == "projection" and valid:
+            valid = (record.get("net") == item.get("net")
+                     and record.get("source_layer") == item.get("source_layer"))
+        excess = area.difference(mask(record["limit"])) if valid else area
+        if valid and excess.area == 0:
+            continue
+        for net, zone in zones.items():
+            region = excess.intersection(zone)
+            if region.area == 0:
+                continue
+            gate = "13a" if plan["domains"][net]["side"] == "primary" else "10a"
+            if valid:
+                emit([gate], layer, net, "FAIL", "exclusion beyond reviewed limit",
+                     exclude_index=i, excess_mm2=region.area, **example(region))
+            else:
+                emit([gate], layer, net, "HOLD", "missing independent exclusion check",
+                     exclude_index=i, unchecked_mm2=region.area, **example(region))
+
+
 def inspect(plan, report, path, proof, text, rows):
     def emit(gates, layer, net, status, reason, **values):
         for gate in gates:
@@ -342,6 +378,8 @@ def inspect(plan, report, path, proof, text, rows):
         skip = [(kind, shape) for key, kind, shape in exclusions if key in (layer, "*")]
         forbidden = unary_union([g for k, g in skip if k == "keepout"])
         available = board.difference(unary_union([holes] + [g for _, g in skip]))
+        # Measure the visible void before *any* claimed exclusion, including AC.
+        bare = board.difference(unary_union([holes, *objects, *pours]))
         unknown = available.difference(unary_union(list(zones.values())))
         if full and unknown.area > 0:
             emit(both, layer, "*", "HOLD", "unassigned board area",
@@ -361,7 +399,10 @@ def inspect(plan, report, path, proof, text, rows):
                      "supplement in AC front" if invaded else "AC front clear",
                      ac_overlap_mm2=hit.area, **(example(hit) if invaded else {}))
             gap = required.difference(copper)
-            metrics = dict(required_mm2=required.area, missing_mm2=gap.area,
+            blank = bare.intersection(zones[net])
+            metrics = dict(raw_blank_mm2=blank.area,
+                           excluded_blank_mm2=blank.difference(required).area,
+                           required_mm2=required.area, missing_mm2=gap.area,
                            missing_count=len(parts(gap)), regions=len(selected))
             if gap.area > 0:
                 emit([a], layer, net, "FAIL", "uncovered ground", **metrics, **example(gap))
@@ -378,6 +419,7 @@ def inspect(plan, report, path, proof, text, rows):
             other = objects + [g for g in pours if id(g) not in selected_ids]
             state, why, info = connectivity(primary, d, copper, holes, pads, other)
             emit([b], layer, net, state, why, **info)
+    audit_exclusions(plan, report, board, zones, proof, text, emit)
 
 
 def evaluate(plan, report, path, proof, text):

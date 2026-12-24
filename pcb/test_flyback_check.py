@@ -282,6 +282,53 @@ class TestReview(unittest.TestCase):
         self.plot(top=(("PGND", "supplement", [0,0,14,10]), S))
         self.assertEqual(self.run_case(1)["effective_gates"]["13"], "FAIL")
 
+    def audit(self, i, limit):
+        entry = self.p["ground"]["exclude"][i]
+        record = dict(basis=entry["basis"], layer=entry["layer"], limit=limit,
+                      evidence="split.txt", alternative="narrower routing checked against mask")
+        if entry["basis"] == "projection":
+            record.update(net=entry["net"], source_layer=entry["source_layer"])
+        self.r["ground"].setdefault("exclusion_checks", {})[str(i)] = record
+        return record
+
+    def test_reviewed_projection_cannot_hide_oversized_window(self):
+        cut = ("PGND", "supplement", [1,0,12,10])
+        self.plot(top=(cut,S))
+        item = dict(layer="T", basis="projection", net="HV", source_layer="B",
+                    kind="keepout", decision="keep", area=[12,0,14,10], reason="startup",
+                    evidence="map.txt", review="split.txt")
+        self.p["ground"]["exclude"].append(item)
+        self.assertEqual(self.run_case(2)["effective_gates"]["13"], "HOLD")
+        review = self.audit(1, [13,0,14,10])
+        fail, = [r for r in self.run_case(1)["ground_checks"] if r["status"] == "FAIL"]
+        self.assertEqual((fail["exclude_index"], fail["excess_mm2"], fail["layer"]), (1,10,"T"))
+        review["limit"] = [12,0,14,10]
+        rows = self.run_case(0)["ground_checks"]
+        summary, = [r for r in rows if r["net"] == "PGND" and r["layer"] == "T" and "raw_blank_mm2" in r]
+        self.assertEqual((summary["raw_blank_mm2"], summary["excluded_blank_mm2"],
+                          summary["missing_mm2"]), (30, 30, 0))
+        for key, value in (("layer","B"),("net","CL_1"),("source_layer","T"),
+                           ("evidence","map.txt"),("alternative","TODO"),("evidence","absent.txt")):
+            old = review[key]
+            review[key] = value
+            self.run_case(2)
+            review[key] = old
+
+    def test_grid_and_body_overlap_audit(self):
+        self.plot(top=(P, ("SGND","return",[18,0,30,10])))
+        for basis, name in (("structure","controller"), ("local","grid")):
+            self.p["ground"]["exclude"].append(dict(layer="T", kind="occupied", basis=basis,
+                area=[16,0,18,10], reason=name, evidence="map.txt"))
+        self.audit(1, [16,0,17,10])
+        self.audit(2, [16,0,18,10])
+        result = self.run_case(1)
+        self.assertEqual(result["effective_gates"], {"10":"FAIL","13":"PASS"})
+        self.assertTrue(any(r.get("excess_mm2")==10 for r in result["ground_checks"]))
+        self.r["ground"]["exclusion_checks"]["1"]["limit"] = [16,0,18,10]
+        self.run_case(0)
+        self.r["ground"]["exclusion_checks"]["3"] = {}
+        self.run_case(3)
+
     def test_reverse_side_resistor_window(self):
         # The bottom resistor occupies its own layer. Removing a rejected
         # projection must expose the missing TOP ground only.
@@ -296,14 +343,19 @@ class TestReview(unittest.TestCase):
         self.plot(bottom=(cut,S))
         self.run_case(2)
         projection.update(review="split.txt", decision="keep")
+        self.audit(1, [13,0,14,10])
+        self.audit(2, [13,0,14,10])
         self.assertIn("keepout", self.run_case(1)["fail"][0])
         self.plot(top=(cut,S), bottom=(cut,S))
+        self.audit(1, [13,0,14,10])
+        self.audit(2, [13,0,14,10])
         self.run_case(0)
         projection["decision"] = "remove"
         data = self.run_case(1)
         bad, = [r for r in data["ground_checks"] if r["status"] == "FAIL"]
         self.assertEqual((bad["gate"], bad["layer"], bad["missing_mm2"]), ("13a","T",10))
         self.plot(bottom=(cut,S))
+        self.audit(1, [13,0,14,10])
         self.run_case(0)
 
     def test_exclusion_scope(self):
